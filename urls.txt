@@ -1,0 +1,20 @@
+# One URL per line, optional language tag after a space (en, vi, ...).
+# Add the videos you want for private testing here, e.g.:
+# https://www.youtube.com/watch?v=XXXXXXXXXXX vi
+
+# query: english conversation practice for beginners
+
+# query: english conversation practice for beginners
+https://www.youtube.com/watch?v=v07kPyPkLYw en  # 30 Minutes of Real English Conversation You'll Actually Use  | Speak English with David & Alice  | 1760s | Standard YouTube License
+https://www.youtube.com/watch?v=33CvPslPTwA en  # English Listening Practice - Talk About Your Bucket List | E | English Easy Practice | 1133s | Standard YouTube License
+https://www.youtube.com/watch?v=IT3NxDOM0B0 en  # She Visited a Restaurant for the First Time! 😍 | English Con | Easy English Practice | 1519s | Standard YouTube License
+https://www.youtube.com/watch?v=s2EYIDY8wSM en  # Learning English Podcast for Beginners | A1 English Listenin | English Easy Practice | 534s | Standard YouTube License
+https://www.youtube.com/watch?v=FwdrPXQf4nI en  # THE BEST ENGLISH CONVERSATION FOR BEGINNERS || ENGLISH FOR B | Podcast || Daily English | 769s | Standard YouTube License
+
+# query: học tiếng Anh giao tiếp
+
+# query: học tiếng Anh giao tiếp
+https://www.youtube.com/watch?v=F5hH8-UR94Y vi  # LUYỆN NGHE TIẾNG ANH GIAO TIẾP HẰNG NGÀY - Chỉ Cần Nghe Mỗi  | Titan English | 1838s | Standard YouTube License
+https://www.youtube.com/watch?v=KAF2SRr5jy4 vi  # Ghi nhớ 150 câu Tiếng anh đơn giản, sử dụng thường xuyên | CATENGLISH | 3223s | Standard YouTube License
+https://www.youtube.com/watch?v=UFDUboyK2oI vi  # [Full] 400 câu bắt buộc ai cũng phải thuộc lòng (Nếu mới học | Cung hoc tieng Anh | 1985s | Standard YouTube License
+https://www.youtube.com/watch?v=-x_5CjWzGG8 vi  # LUYỆN NGHE TIẾNG ANH GIAO TIẾP HẰNG NGÀY - Chỉ Cần Nghe Mỗi  | Titan English | 1736s | Standard YouTube License

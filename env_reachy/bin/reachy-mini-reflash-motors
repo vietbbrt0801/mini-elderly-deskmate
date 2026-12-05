@@ -1,0 +1,6 @@
+#!/Users/viet/robot-english-tutor/env_reachy/bin/python3.12
+import sys
+from reachy_mini.tools.reflash_motors import main
+if __name__ == '__main__':
+    sys.argv[0] = sys.argv[0].removesuffix('.exe')
+    sys.exit(main())

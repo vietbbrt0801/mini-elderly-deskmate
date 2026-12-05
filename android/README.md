@@ -1,0 +1,50 @@
+# Deskmate (Android)
+
+Phone app for the Mini Elderly Deskmate. The phone keeps the alarms; the robot does the alarming.
+
+Build: `bash build.sh` (output `dist/Deskmate.apk`). Needs a JDK and Android SDK platform 36 and
+build-tools 36.0.0. Keep `debug.keystore`: updates must be signed with the same key.
+
+## Wake, sleep and connection (read from reachy_mini 1.15.0, the version on the Mac)
+- No general inactivity sleep timer was found. The daemon returns the robot to sleep 1.5 s (15 s for a
+  handoff) after a remote session lets go, and has related reset paths when a robot app ends.
+- The app uses plain HTTP, which does not take the robot's app slot.
+- "Sleep" uses `/move/play/goto_sleep`: sleep pose, motors off, daemon and HTTP stay up. The app
+  never calls `/daemon/stop` and cannot reconnect to a powered-off robot.
+- "Wake" enables the motors, then plays wake-up. `wake_up` alone does not enable them.
+- The app checks every 10 s. During an awake period (button or schedule) it wakes the robot again
+  if it went to sleep or restarted, unless another app on the robot is using it. During that period
+  this also overrides someone putting the robot to sleep by other means; use the app's sleep button.
+
+## First setup on the phone
+1. Install the APK (allow installing from this source), open it, allow notifications.
+2. Put phone and robot on the same Wi-Fi. If `reachy-mini.local` is not found, enter the robot's IP.
+3. Install a Vietnamese voice in the phone's text-to-speech settings. Use "thử giọng nói trên robot".
+4. In the battery settings, set Deskmate to unrestricted. Keep the phone charging.
+5. Add reminders, then test one a few minutes ahead with the screen off.
+
+## Tested
+- `test/SimTest.java` (robot client and wake policy) passed against the mockup simulator, including
+  180 s asleep with the connection up.
+- Screens checked in a computer browser with a stand-in for the phone.
+- The APK builds and its signature verifies.
+
+## Not tested
+Most things on an Android device: alarms, background service, boot restore, Telegram, the voice picker. Anything on the real robot: audible playback, waking after power-on, restarting a
+stopped backend (the mockup simulator cannot do it), Wi-Fi staying up over many hours.
+
+## Where input goes
+By design, the phone takes no voice or camera input. It has no microphone or camera permission.
+The only input here is typing on the screen: medicine reminders, relatives, robot address and
+schedule. Starting and holding a conversation, listening, a wake word and the camera belong on the
+robot (not built yet). The phone only sends output: reminder speech to the robot, and Telegram
+messages to relatives when that is switched on.
+
+Until the robot can hear answers, "Đã làm rồi" / "Chưa" on a reminder are still tapped on the phone.
+
+## Limits
+- If the phone is off, dead or away from home, there are no reminders.
+- Not an emergency or medical device. "Done" answers are self-reported.
+- The robot API has no password: anyone on the same Wi-Fi can control the robot.
+- The Telegram token is stored in the app's private storage, not separately encrypted.
+- 64-bit ARM phones only (the speech library is built for that).

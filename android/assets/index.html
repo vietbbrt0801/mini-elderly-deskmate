@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Deskmate</title>
+<style>
+:root{--bg:#fff;--fg:#37352f;--mut:#787774;--line:rgba(55,53,47,.16);--card:#fff;
+--blue:#e7f3f8;--blue-t:#183347;--green:#edf3ec;--green-t:#1c3829;--orange:#faebdd;--orange-t:#49290e;--purple:#f6f3f9;--purple-t:#412454;--red:#fdebec;--red-t:#5d1715;--redb:#e03e3e;--acc:#2383e2}
+@media(prefers-color-scheme:dark){:root{--bg:#191919;--fg:#ffffffcf;--mut:#ffffff80;--line:rgba(255,255,255,.13);--card:#202020;
+--blue:#1b3a4b;--blue-t:#d3e5ef;--green:#243d30;--green-t:#dbeddb;--orange:#4a3220;--orange-t:#f8dfc9;--purple:#3c2d49;--purple-t:#e8deee;--red:#522e2a;--red-t:#ffd5d2;--redb:#ff7369;--acc:#529cca}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:20px/1.45 sans-serif}
+header{padding:20px 16px 4px;max-width:720px;margin:auto}
+#clock{font-size:48px;font-weight:700;line-height:1.1}#date{color:var(--mut);text-transform:capitalize}
+main{padding:12px 16px 90px;max-width:720px;margin:auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+button{font:inherit;font-weight:600;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;min-height:60px}
+button:active{filter:brightness(.94)}button:focus-visible{outline:4px solid var(--acc)}
+.big{font-size:23px;line-height:1.25;min-height:112px;text-align:left}
+.big .ic{display:block;font-size:36px;margin-bottom:4px}
+.wide{width:100%;margin-top:10px}.big.wide{text-align:center}
+.b1{background:var(--blue);color:var(--blue-t)}.b2{background:var(--green);color:var(--green-t)}.b3{background:var(--orange);color:var(--orange-t)}.b4{background:var(--purple);color:var(--purple-t)}
+.sos{background:var(--red);color:var(--red-t);border:2px solid var(--redb);grid-column:1/-1;font-size:28px;text-align:center}
+.card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px;background:var(--card)}
+.hidden{display:none!important}
+.back{width:100%;color:var(--mut);margin-bottom:12px}
+#robotState{font-weight:700;margin-bottom:8px}
+#say{font-size:25px;min-height:150px;white-space:pre-wrap}
+.tile{font-size:48px;min-height:100px;padding:0}
+.gear{display:block;margin:-70px 12px 16px auto;color:var(--mut);font-size:17px;min-height:44px;padding:8px 14px}
+input,textarea,select{font:inherit;font-size:18px;color:var(--fg);background:var(--bg);padding:9px 10px;border:1px solid var(--line);border-radius:8px;width:100%;margin:4px 0}
+input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8px}
+#settings{font-size:17px}#settings h2{font-size:19px;margin:0 0 8px}#settings p{margin:10px 0}
+.note{color:var(--mut);font-size:15px}
+.rem{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}.rem .row{display:flex;gap:8px}.rem .row>*{flex:1}.rem button{min-height:44px;padding:6px 10px;font-size:16px}
+#log{white-space:pre-wrap;font-size:15px;color:var(--mut)}
+#alert{position:fixed;inset:0;background:var(--bg);z-index:9;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:24px;text-align:center}
+#aTime{font-size:44px}#aText{font-size:34px;font-weight:700}
+</style></head><body>
+<header><div id="clock"></div><div id="date"></div></header>
+<main>
+<section id="home">
+ <div class="card"><div id="robotState">Đang tìm robot…</div>
+  <div class="grid">
+   <button class="b2" id="wakeBtn" onclick="robot('wake',30)">☀️ Gọi robot dậy</button>
+   <button onclick="robot('sleep')">🌙 Cho robot ngủ</button>
+   <button onclick="robot('extend',30)">⏱ Thêm 30 phút</button>
+   <button onclick="robot('wake',0)">∞ Thức đến khi bảo ngủ</button>
+  </div>
+ </div>
+ <div class="grid">
+  <button class="big b2" onclick="go('meds')"><span class="ic">💊</span>Nhắc thuốc</button>
+  <button class="big b1" onclick="go('music')"><span class="ic">🎵</span>Nghe nhạc</button>
+ </div>
+</section>
+
+<section id="meds" class="hidden">
+ <button class="back" onclick="go('home')">⬅ Quay lại</button>
+ <div id="medlist"></div>
+</section>
+
+<section id="music" class="hidden">
+ <button class="back" onclick="go('home')">⬅ Quay lại</button>
+ <div class="card"><div id="nowPlaying" style="font-size:22px">Chưa phát gì</div><div id="musicMsg" class="note"></div></div>
+ <div class="card">
+  <p>Nguồn<select id="mSource"><option value="radio">Đài phát thanh</option><option value="podcast">Podcast</option><option value="youtube">YouTube</option><option value="youtube_music">YouTube Music</option><option value="url">Đường dẫn</option></select></p>
+  <p>Tên đài, bài hát hoặc đường dẫn<input id="mQuery" autocapitalize="off" placeholder="ví dụ: VOV3"></p>
+  <button class="big b1 wide" id="mPlay" onclick="musicPlay()">▶ Phát</button>
+ </div>
+ <div class="grid">
+  <button id="mPause" onclick="musicDo('/pause')">⏸ Tạm dừng</button>
+  <button onclick="musicDo('/resume')">▶ Tiếp tục</button>
+  <button class="sos" style="grid-column:1/-1;font-size:22px;min-height:60px" onclick="musicDo('/stop')">⏹ Dừng nhạc</button>
+ </div>
+ <div class="card"><p>Âm lượng loa robot: <b id="mVolLabel">…</b><input id="mVol" type="range" min="0" max="100" step="5" oninput="$('mVolLabel').textContent=this.value" onchange="musicVolume(this.value)"></p>
+  <p class="note">Âm lượng này là của cả loa robot. Nếu nhạc nhỏ quá hoặc im lặng, hãy tăng lên 100.</p></div>
+</section>
+
+<section id="settings" class="hidden">
+ <button class="back" onclick="go('home')">⬅ Quay lại (không lưu)</button>
+ <div class="card"><h2>Robot</h2>
+  <p>Địa chỉ robot (tên hoặc số IP)<input id="robotHost" autocapitalize="off"></p>
+  <p><label><input type="checkbox" id="keepConnection">Luôn giữ kết nối, kể cả khi robot ngủ (tốn pin, nên cắm sạc)</label></p>
+  <p><label><input type="checkbox" id="scheduleOn">Tự gọi robot dậy và cho ngủ theo giờ (cần bật giữ kết nối)</label></p>
+  <p>Giờ dậy<input id="wakeTime" type="time"></p>
+  <p>Giờ ngủ<input id="sleepTime" type="time"></p>
+  <p>Số phút robot thức sau mỗi lời nhắc<input id="stayAwakeMinutes" type="number" min="5" max="240"></p>
+  <button class="wide" onclick="native_('battery')">Mở cài đặt pin của điện thoại</button>
+ </div>
+ <div class="card"><h2>Người dùng và nhắc nhở</h2>
+  <p>Tên người dùng<input id="name"></p>
+  <div id="remList"></div>
+  <button class="wide" onclick="addRem()">➕ Thêm lời nhắc</button>
+  <datalist id="medTypes"><option value="huyết áp"><option value="tiểu đường"><option value="tim mạch"><option value="mỡ máu"><option value="giảm đau"><option value="xương khớp"><option value="dạ dày"><option value="vitamin"><option value="nhỏ mắt"></datalist>
+  <p class="note">Chỉ nhập loại thuốc, liều và giờ theo hướng dẫn của bác sĩ hoặc dược sĩ. Ứng dụng không kiểm tra liều và không tự đổi thuốc. Để trống “Loại thuốc” nếu là việc khác, ví dụ uống nước.</p>
+  <p><label><input type="checkbox" id="alsoPhone">Đọc lời nhắc trên cả điện thoại và robot</label></p>
+ </div>
+ <div class="card"><h2>Giọng đọc</h2>
+  <p>Bộ đọc<select id="engine" onchange="loadVoices(this.value)"></select></p>
+  <p>Giọng tiếng Việt<select id="voice"></select></p>
+  <button class="b4 wide" onclick="previewVoice()">🔊 Nghe thử và dùng giọng này</button>
+  <p id="voiceMsg" class="note"></p>
+  <p class="note">Giọng Piper “vais1000”: huấn luyện trên bộ dữ liệu VAIS-1000, giấy phép CC BY 4.0.</p>
+ </div>
+ <div class="card"><h2>Nhạc trên robot</h2>
+  <p>Mã dịch vụ nhạc (lấy từ robot, không chia sẻ)<input id="musicToken" type="password" autocomplete="off"></p>
+  <p class="note">Điện thoại phải cùng mạng Wi-Fi với robot. Nếu không tìm thấy robot, hãy nhập địa chỉ IP của robot ở trên thay cho tên.</p>
+ </div>
+ <div class="card"><h2>Người thân</h2>
+  <p>Mỗi dòng: tên, số điện thoại, mã Telegram<textarea id="rels" rows="3"></textarea></p>
+  <p>Mã bot Telegram<input id="telegramToken" type="password" autocomplete="off"></p>
+  <p><label><input type="checkbox" id="tellRelatives">Người dùng đồng ý báo người thân khi một lời nhắc không được trả lời</label></p>
+ </div>
+  <button class="b2 wide" onclick="saveSettings(true)">Lưu</button>
+ <button class="b1 wide" onclick="testSos()">Lưu và gửi tin nhắn thử cho người thân</button>
+ <button class="wide" onclick="testRobot()">Lưu và thử giọng nói trên robot</button>
+ <p id="testres"></p>
+ <div class="card"><h2>Nhật ký</h2><div id="log"></div></div>
+</section>
+</main>
+<button class="gear" onclick="go('settings')">⚙ Cài đặt</button>
+<div id="alert" class="hidden">
+ <div id="aTime"></div><div id="aText"></div>
+ <button class="big b2 wide" onclick="answer(true)">✅ Đã làm rồi</button>
+ <button class="big wide" onclick="answer(false)">⏰ Chưa, nhắc lại sau</button>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const waiting={};let seq=0;
+window.__reply=(id,r)=>{const f=waiting[id];delete waiting[id];if(f)f(r)};
+/* In a computer browser there is no phone: a stand-in so the screens can be checked. */
+const demo={name:'ông bà',robotHost:'reachy-mini.local',keepConnection:true,scheduleOn:false,wakeTime:'06:30',sleepTime:'21:00',stayAwakeMinutes:10,alsoPhone:false,tellRelatives:false,relatives:[],reminders:[],telegramToken:'',musicToken:'',log:[]};
+const demoMusic={p:false,z:false,t:null};const demoState={state:'ASLEEP',pending:null};window.demoState=demoState;
+function fake(m,a){if(m==='music'){const st={playing:demoMusic.p,paused:demoMusic.z,title:demoMusic.t,source:'radio',volume:100,error:''};if(a.path==='/play'){Object.assign(demoMusic,{p:true,z:false,t:a.body.query.toUpperCase()});return{ok:true,reply:{ok:true,message:'Playing '+demoMusic.t+'.',status:{...st,playing:true,paused:false,title:demoMusic.t}}}}if(a.path==='/stop'){Object.assign(demoMusic,{p:false,z:false,t:null});}if(a.path==='/pause'){demoMusic.p=false;demoMusic.z=true}if(a.path==='/resume'){demoMusic.p=true;demoMusic.z=false}return{ok:true,reply:{ok:true,message:'ok',status:{playing:demoMusic.p,paused:demoMusic.z,title:demoMusic.t,source:'radio',volume:100,error:''}}}}if(m==='voices')return{ok:true,vietnamese:true,engine:'demo',voice:'',engines:[{id:'demo',label:'Bộ đọc mẫu'}],voices:[{id:'vi-demo',network:false},{id:'vi-demo-online',network:true}]};if(m==='data')return{ok:true,data:structuredClone(demo)};if(m==='save'){Object.assign(demo,a.data);return{ok:true}}
+ if(m==='status')return{ok:true,minutesLeft:-1,hold:null,...demoState};if(m==='wake'||m==='extend'){demoState.state='AWAKE';return{ok:true}}
+ if(m==='sleep'){demoState.state='ASLEEP';return{ok:true}}if(m==='answer'){demoState.pending=null;return{ok:true}}
+ if(m==='sos')return{ok:true,sent:0};return{ok:true,robot:false}}
+function native_(method,args={}){return new Promise(res=>{if(!window.Native)return res(fake(method,args));const id='c'+(++seq);waiting[id]=res;Native.call(id,method,JSON.stringify(args))})}
+
+let S=structuredClone(demo),cur='home',alerting=null;
+const say=(text,wave=false)=>native_('say',{text,wave});
+function go(id){
+ cur=id;for(const s of document.querySelectorAll('main section'))s.classList.add('hidden');$(id).classList.remove('hidden');
+ musicWatch(id==='music');if(id==='meds')renderMeds();if(id==='settings')fillSettings();window.scrollTo(0,0)}
+function tick(){const d=new Date();$('clock').textContent=d.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+ $('date').textContent=d.toLocaleDateString('vi-VN',{weekday:'long',day:'numeric',month:'long'})}
+const stateText={AWAKE:'🟢 Robot đang thức',ASLEEP:'🌙 Robot đang ngủ (vẫn kết nối)',STOPPED:'🟡 Đã thấy robot, phần điều khiển đang tắt',OFFLINE:'🔴 Chưa tìm thấy robot'};
+let polling=false;
+async function refresh(){if(polling)return;polling=true;
+ try{const r=await native_('status');if(!r.ok)return;
+  $('robotState').textContent=stateText[r.state]+(r.hold===true&&r.minutesLeft>0?` — còn ${r.minutesLeft} phút`:'');
+  showAlert(r.pending)}finally{polling=false}}
+async function robot(what,minutes){$('robotState').textContent='Đang gửi lệnh…';const r=await native_(what,{minutes});
+ await refresh();if(!r.ok)$('robotState').textContent='⚠️ Chưa làm được. Kiểm tra robot và Wi-Fi.'}
+function showAlert(key){const a=$('alert');if(!key){a.classList.add('hidden');alerting=null;return}
+ alerting=key;const i=key.indexOf('|');$('aTime').textContent='⏰ '+key.slice(0,i);$('aText').textContent=key.slice(i+1);a.classList.remove('hidden')}
+async function answer(done){if(!alerting)return;const key=alerting;$('alert').classList.add('hidden');await native_('answer',{key,done});await refresh()}
+function card(text){const d=document.createElement('div');d.className='card';d.textContent=text;return d}
+function renderMeds(){const l=$('medlist');l.replaceChildren(...(S.reminders.length?S.reminders.map(r=>card(r.time+' — '+(r.medicine?'💊 '+r.medicine+(r.note?' — '+r.note:''):r.text))):[card('Chưa có lời nhắc. Nhờ người thân cài đặt (⚙).')]))}
+/* music: the robot plays it; the phone only sends requests */
+const musicText={'Wrong or missing code.':'Sai mã nhạc. Kiểm tra lại trong Cài đặt.','Nothing is playing.':'Chưa có gì đang phát.','Tell me what to play.':'Hãy nhập tên đài hoặc bài hát.','YouTube is not set up on the robot yet.':'YouTube chưa được cài trên robot.'};
+const vi=m=>musicText[m]||m;
+async function musicCall(path,body){const r=await native_('music',{path,body:body||{}});
+ if(!r.ok||!r.reply){$('musicMsg').textContent=r.error==='no_token'?'Chưa nhập mã nhạc. Vào ⚙ Cài đặt → Nhạc trên robot.':'Không kết nối được dịch vụ nhạc trên robot. Kiểm tra Wi-Fi, địa chỉ robot và xem dịch vụ có đang chạy không.';return null}
+ return r.reply}
+function showMusic(rep){if(!rep)return;const s=rep.status||{};
+ $('nowPlaying').textContent=s.playing?'🎵 Đang phát: '+s.title:(s.paused?'⏸ Tạm dừng: '+s.title:'Chưa phát gì');
+ if(s.volume!=null){$('mVol').value=s.volume;$('mVolLabel').textContent=s.volume}
+ if(rep.message)$('musicMsg').textContent=rep.ok?'':vi(rep.message);else if(s.error&&!s.playing&&!s.paused)$('musicMsg').textContent='';}
+async function musicPlay(){const q=$('mQuery').value.trim();if(!q){$('musicMsg').textContent='Hãy nhập tên đài hoặc bài hát.';return}
+ $('mPlay').disabled=true;$('musicMsg').textContent='Đang tìm và phát…';
+ try{const r=await musicCall('/play',{query:q,source:$('mSource').value});showMusic(r);if(r&&r.ok)$('musicMsg').textContent=''}finally{$('mPlay').disabled=false}}
+async function musicDo(path){showMusic(await musicCall(path))}
+async function musicVolume(v){showMusic(await musicCall('/volume',{level:+v}))}
+let musicTimer=null;
+async function musicRefresh(){if(cur!=='music')return;showMusic(await musicCall('/status'))}
+function musicWatch(on){clearInterval(musicTimer);if(on){musicRefresh();musicTimer=setInterval(musicRefresh,5000)}}
+/* settings */
+const texts=['robotHost','wakeTime','sleepTime','name','telegramToken','musicToken'],checks=['keepConnection','scheduleOn','alsoPhone','tellRelatives'];
+async function load(){const r=await native_('data');if(r.ok)S=r.data}
+async function fillSettings(){await load();for(const k of texts)$(k).value=S[k]||'';for(const k of checks)$(k).checked=!!S[k];$('stayAwakeMinutes').value=S.stayAwakeMinutes;
+ $('rels').value=S.relatives.map(r=>[r.name,r.phone,r.chat||''].join(', ')).join('\n');rems=S.reminders.map(r=>({time:r.time,medicine:r.medicine||'',note:r.note!==undefined?r.note:(r.medicine?'':r.text)}));renderRems();
+ $('log').textContent=S.log.slice().reverse().join('\n')||'Chưa có gì.';$('testres').textContent='';loadVoices()}
+function option(value,label){const o=document.createElement('option');o.value=value;o.textContent=label;return o}
+async function loadVoices(engine){$('voiceMsg').textContent='Đang tải giọng đọc…';
+ const r=await native_('voices',engine===undefined?{}:{engine});
+ if(!r.ok||!r.engines){$('voiceMsg').textContent='Không đọc được danh sách giọng.';return}
+ $('engine').replaceChildren(...r.engines.map(e=>option(e.id,e.label)));$('engine').value=r.engine;
+ $('voice').replaceChildren(option('','Mặc định'),...r.voices.map((v,i)=>option(v.id,`Giọng ${i+1}${v.network?' (cần mạng)':''} — ${v.id}`)));$('voice').value=r.voice;
+ $('voiceMsg').textContent=r.vietnamese?`${r.voices.length} giọng tiếng Việt. Giọng “cần mạng” gửi nội dung cần đọc qua internet.`:'Bộ đọc này chưa có tiếng Việt. Hãy chọn bộ đọc khác.'}
+async function previewVoice(){const r=await native_('preview',{voice:$('voice').value});if(!r.ok)$('voiceMsg').textContent='Không đọc được bằng giọng này.'}
+let rems=[];
+function renderRems(){const box=$('remList');box.replaceChildren(...rems.map((r,i)=>{
+  const d=document.createElement('div');d.className='rem';
+  const mk=(tag,type,ph,val,fn,list)=>{const e=document.createElement(tag);if(type)e.type=type;e.placeholder=ph;e.value=val;e.oninput=()=>fn(e.value);if(list)e.setAttribute('list',list);return e};
+  const row=document.createElement('div');row.className='row';
+  row.append(mk('input','time','Giờ',r.time,v=>r.time=v));
+  const del=document.createElement('button');del.textContent='🗑 Xoá';del.onclick=()=>{rems.splice(i,1);renderRems()};row.append(del);
+  d.append(row,mk('input','text','Loại thuốc (ví dụ: huyết áp)',r.medicine,v=>r.medicine=v,'medTypes'),mk('input','text','Liều, cách dùng hoặc nội dung (ví dụ: 1 viên sau ăn)',r.note,v=>r.note=v));
+  return d}))}
+function addRem(){rems.push({time:'',medicine:'',note:''});renderRems()}
+/* the spoken sentence: "Uống thuốc huyết áp, 1 viên sau ăn", or just the note for other reminders */
+function remText(r){const m=r.medicine.trim(),n=r.note.trim();return m?'Uống thuốc '+m+(n?', '+n:''):n}
+function collectRems(){const good=[],bad=[],seen=new Set();
+  rems.forEach((r,i)=>{if(!r.time&&!r.medicine.trim()&&!r.note.trim())return;const text=remText(r);
+   if(!/^\d{2}:\d{2}$/.test(r.time)||!text){bad.push('Lời nhắc '+(i+1)+': cần giờ và loại thuốc hoặc nội dung');return}
+   const key=r.time+'|'+text;if(seen.has(key)){bad.push('Lời nhắc '+(i+1)+' bị trùng');return}seen.add(key);
+   good.push({time:r.time,text,medicine:r.medicine.trim(),note:r.note.trim()})});return{good,bad}}
+async function saveSettings(leave){const p=collectRems();
+ if(p.bad.length){$('testres').textContent='Chưa lưu. '+p.bad.join(' | ');return false}
+ const d={reminders:p.good,stayAwakeMinutes:Math.min(240,Math.max(5,parseInt($('stayAwakeMinutes').value)||10))};
+ for(const k of texts)d[k]=$(k).value.trim();for(const k of checks)d[k]=$(k).checked;
+ d.name=d.name||'ông bà';
+ d.relatives=$('rels').value.split('\n').map(l=>l.split(',').map(x=>x.trim())).filter(a=>a[0]).map(a=>({name:a[0],phone:a[1]||'',chat:a[2]||''}));
+ const r=await native_('save',{data:d});if(!r.ok){$('testres').textContent='Không lưu được.';return false}
+ await load();if(leave)go('home');return true}
+async function testSos(){if(!await saveSettings(false))return;$('testres').textContent='Đang gửi…';const r=await native_('sos',{test:true});
+ $('testres').textContent=r.sent>0?`Telegram đã nhận ${r.sent} tin.`:'Chưa gửi được. Kiểm tra mã bot và mã Telegram của người thân.'}
+async function testRobot(){if(!await saveSettings(false))return;$('testres').textContent='Đang thử…';
+ const v=await native_('voiceCheck');if(!v.ok){$('testres').textContent='Điện thoại chưa có giọng đọc tiếng Việt. Cài trong phần Chuyển văn bản thành giọng nói của điện thoại.';return}
+ await native_('wake',{minutes:10});const r=await native_('say',{text:'Xin chào, con là bạn đồng hành của ông bà.',wave:true});
+ $('testres').textContent=r.robot?'Robot đã nhận âm thanh. Hãy kiểm tra xem có nghe rõ không.':'Robot chưa nhận được. Điện thoại đã đọc thay.'}
+load().then(refresh);tick();setInterval(tick,5000);setInterval(refresh,5000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();refresh()}});
+</script></body></html>

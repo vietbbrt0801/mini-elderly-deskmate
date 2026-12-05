@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mini Elderly Deskmate</title>
+<style>
+:root{--bg:#fff;--fg:#37352f;--mut:#787774;--line:rgba(55,53,47,.16);--hov:#f7f6f3;--card:#fff;
+--blue:#e7f3f8;--blue-t:#183347;--green:#edf3ec;--green-t:#1c3829;--orange:#faebdd;--orange-t:#49290e;--purple:#f6f3f9;--purple-t:#412454;--red:#fdebec;--red-t:#5d1715;--redb:#e03e3e;--acc:#2383e2}
+@media(prefers-color-scheme:dark){:root{--bg:#191919;--fg:#ffffffcf;--mut:#ffffff71;--line:rgba(255,255,255,.13);--hov:#252525;--card:#202020;
+--blue:#1b3a4b;--blue-t:#d3e5ef;--green:#243d30;--green-t:#dbeddb;--orange:#4a3220;--orange-t:#f8dfc9;--purple:#3c2d49;--purple-t:#e8deee;--red:#522e2a;--red-t:#ffd5d2;--redb:#ff7369;--acc:#529cca}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:26px/1.5 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+header{max-width:860px;margin:0 auto;padding:40px 24px 8px}
+#clock{font-size:64px;font-weight:700;letter-spacing:-.02em;line-height:1.1}#date{font-size:24px;color:var(--mut);text-transform:capitalize}
+main{padding:16px 24px 110px;max-width:860px;margin:auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+button{font:inherit;font-weight:600;color:var(--fg);background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;min-height:120px;cursor:pointer;text-align:left;box-shadow:0 1px 2px rgba(15,15,15,.06);transition:background .12s,transform .05s}
+button:hover{background:var(--hov)}button:active{transform:scale(.99)}
+button:focus-visible{outline:4px solid var(--acc);outline-offset:2px}
+.big{font-size:30px;line-height:1.25}
+.big .ic{display:block;font-size:44px;margin-bottom:8px}.big small{display:block;font-size:20px;font-weight:400;opacity:.75;margin-top:2px}
+.b1{background:var(--blue);color:var(--blue-t)}.b2{background:var(--green);color:var(--green-t)}.b3{background:var(--orange);color:var(--orange-t)}.b4{background:var(--purple);color:var(--purple-t)}
+.b1:hover,.b2:hover,.b3:hover,.b4:hover{filter:brightness(.97)}
+.sos{background:var(--red);color:var(--red-t);border-color:var(--redb);border-width:2px;grid-column:1/-1;min-height:130px;font-size:34px;text-align:center}
+.sos:hover{background:var(--red);filter:brightness(.97)}
+.back{min-height:64px;margin-bottom:18px;width:100%;font-size:24px;color:var(--mut);background:transparent;box-shadow:none;padding:12px 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px 22px;margin-bottom:14px;box-shadow:0 1px 2px rgba(15,15,15,.05)}
+.hidden{display:none!important}
+#say{font-size:30px;min-height:140px;white-space:pre-wrap}
+.tile{font-size:60px;min-height:120px;padding:0;text-align:center;background:var(--card)}
+.gear{position:fixed;right:16px;bottom:16px;background:var(--card);color:var(--mut);min-height:52px;padding:8px 16px;font-size:20px;border-radius:10px;font-weight:500}
+input,textarea{font:inherit;color:var(--fg);background:var(--bg);padding:10px 12px;border:1px solid var(--line);border-radius:8px;width:100%;margin:4px 0}
+input:focus,textarea:focus{outline:2px solid var(--acc);border-color:transparent}
+.alert{position:fixed;inset:0;background:var(--bg);z-index:9;display:flex;flex-direction:column;justify-content:center;gap:24px;padding:24px;text-align:center}
+.alert .big{text-align:center}
+h1.pg{font-size:20px;font-weight:600;color:var(--mut);margin:0 0 8px}
+</style></head><body>
+<header><div id="clock"></div><div id="date"></div></header>
+<main>
+<section id="home">
+ <div class="grid">
+  <button class="big b1" onclick="go('talk')"><span class="ic">💬</span>Nói chuyện<small>Trò chuyện cùng bạn</small></button>
+  <button class="big b2" onclick="go('meds')"><span class="ic">💊</span>Nhắc thuốc<small>Lịch uống thuốc</small></button>
+  <button class="big b3" onclick="go('game')"><span class="ic">🧠</span>Trò chơi<small>Luyện trí nhớ</small></button>
+  <button class="big b4" onclick="go('move')"><span class="ic">🙆</span>Vận động nhẹ<small>Bài tập khi ngồi</small></button>
+  <button class="big sos" onclick="go('help')">🆘 Cần giúp<small style="font-size:20px;font-weight:400;display:block">Báo ngay cho người thân</small></button>
+ </div>
+</section>
+
+<section id="talk" class="hidden">
+ <button class="back" onclick="go('home')">⬅ Quay lại</button>
+ <div class="card" id="say">Bấm nút xanh rồi nói.</div>
+ <button class="big b1" style="width:100%" onclick="listen()">🎤 Bấm để nói</button>
+</section>
+
+<section id="meds" class="hidden">
+ <button class="back" onclick="go('home')">⬅ Quay lại</button>
+ <div id="medlist"></div>
+</section>
+
+<section id="game" class="hidden">
+ <button class="back" onclick="go('home')">⬅ Quay lại</button>
+ <div class="card" id="gmsg">Tìm các cặp giống nhau.</div>
+ <div class="grid" id="board" style="grid-template-columns:repeat(3,1fr)"></div>
+ <button class="big b3" style="width:100%;margin-top:16px" onclick="newGame()">Chơi lại</button>
+</section>
+
+<section id="move" class="hidden">
+ <button class="back" onclick="go('home')">⬅ Quay lại</button>
+ <div class="card" id="mv"></div>
+ <button class="big b4" style="width:100%" onclick="nextMove()">Bài tiếp theo</button>
+</section>
+
+<section id="help" class="hidden">
+ <button class="back" onclick="go('home')">⬅ Quay lại</button>
+ <div class="card" id="helpmsg">Bấm nút đỏ để báo người thân.</div>
+ <button class="big sos" style="width:100%" onclick="sos()">🆘 BÁO NGƯỜI THÂN</button>
+</section>
+
+<section id="settings" class="hidden">
+ <button class="back" onclick="go('home')">⬅ Quay lại</button>
+ <div class="card" style="font-size:22px">
+  <b>Dành cho người thân</b>
+  <p>Tên người dùng<input id="uname"></p>
+  <p>Người thân (mỗi dòng: tên, số điện thoại, mã Telegram)<textarea id="rels" rows="3" style="font:inherit;width:100%"></textarea></p>
+  <p><label><input type="checkbox" id="cam" style="width:auto"> Cho phép camera giúp robot nhìn theo khuôn mặt khi trò chuyện (không lưu hình)</label></p>
+  <p>Nhắc thuốc (mỗi dòng: HH:MM, nội dung)<textarea id="rems" rows="5" style="font:inherit;width:100%"></textarea></p>
+  <button class="b2" onclick="saveSettings()" style="width:100%;min-height:70px;text-align:center">Lưu</button>
+  <button class="b1" onclick="testSos()" style="width:100%;min-height:70px;margin-top:12px;text-align:center">Gửi tin nhắn thử cho người thân</button>
+  <p id="testres"></p>
+ </div>
+</section>
+</main>
+<button class="gear" onclick="go('settings')">⚙ Cài đặt</button>
+<div id="alert" class="alert hidden"></div>
+
+<script>
+let S={reminders:[],relatives:[],name:'ông bà',ai:false};
+const $=id=>document.getElementById(id);
+function say(t){try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='vi-VN';u.rate=.85;speechSynthesis.speak(u)}catch(e){}}
+let cur='home';
+function go(id){if(id==='talk'&&cur!=='talk')fetch('/api/conversation/start',{method:'POST'}).catch(()=>{});if(id!=='talk'&&cur==='talk')fetch('/api/conversation/end',{method:'POST'}).catch(()=>{});cur=id;for(const s of document.querySelectorAll('main section'))s.classList.add('hidden');$(id).classList.remove('hidden');
+ if(id==='meds')renderMeds();if(id==='game')newGame();if(id==='move')nextMove();if(id==='settings')fillSettings();window.scrollTo(0,0)}
+function tick(){const d=new Date();$('clock').textContent=d.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+ $('date').textContent=d.toLocaleDateString('vi-VN',{weekday:'long',day:'numeric',month:'long'});checkReminders(d)}
+setInterval(tick,5000);
+/* reminders */
+const done={};
+function checkReminders(d){const hm=d.toTimeString().slice(0,5),key=d.toDateString()+hm;
+ for(const r of S.reminders){if(r.time===hm&&!done[key+r.text]){done[key+r.text]=1;showAlert(r)}}}
+function showAlert(r){const a=$('alert');a.classList.remove('hidden');
+ a.innerHTML=`<div style="font-size:48px">⏰ ${r.time}</div><div style="font-size:44px">${r.text}</div><button class="big b2" onclick="ack()">✅ Con đã làm rồi</button>`;
+ say(`Đến giờ rồi ạ. ${r.text}`);a._t=setInterval(()=>say(`Nhắc nhở: ${r.text}`),60000)}
+function ack(){const a=$('alert');clearInterval(a._t);a.classList.add('hidden');speechSynthesis.cancel();say('Dạ, tốt lắm ạ.')}
+function renderMeds(){$('medlist').innerHTML=S.reminders.length?S.reminders.map(r=>`<div class="card"><b>${r.time}</b> — ${r.text}</div>`).join(''):'<div class="card">Chưa có lời nhắc. Nhờ người thân cài đặt (⚙).</div>'}
+/* talk */
+function listen(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!R){$('say').textContent='Trình duyệt này chưa hỗ trợ nghe. Hãy dùng Chrome hoặc Edge.';return}
+ const END_SILENCE_MS=1500,MAX_MS=30000; // wait this long after the last words before replying
+ const r=new R();r.lang='vi-VN';r.continuous=true;r.interimResults=true;$('say').textContent='Đang nghe...';
+ let text='',sent=false,t1,t2;
+ const finish=async()=>{if(sent)return;sent=true;clearTimeout(t1);clearTimeout(t2);try{r.stop()}catch(e){}
+  if(!text.trim()){$('say').textContent='Chưa nghe rõ, bấm nói lại nhé.';return}
+  $('say').textContent='Bạn nói: '+text+'\n...';
+  const j=await (await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text})})).json();
+  $('say').textContent=j.reply;say(j.reply)};
+ r.onresult=e=>{text=[...e.results].map(x=>x[0].transcript).join(' ');$('say').textContent='Bạn nói: '+text;clearTimeout(t1);t1=setTimeout(finish,END_SILENCE_MS)};
+ r.onerror=()=>{if(!sent&&!text.trim()){sent=true;$('say').textContent='Chưa nghe rõ, bấm nói lại nhé.'}};
+ r.onend=()=>{if(!sent)finish()};
+ t2=setTimeout(finish,MAX_MS);r.start()}
+/* game: pairs */
+let first=null,lock=false,pairs=0;
+function newGame(){const e=['🍎','🐶','🌸'];const c=[...e,...e].sort(()=>Math.random()-.5);first=null;pairs=0;$('gmsg').textContent='Tìm các cặp giống nhau.';
+ $('board').innerHTML='';c.forEach((x,i)=>{const b=document.createElement('button');b.className='tile';b.textContent='❓';b.dataset.v=x;b.onclick=()=>flip(b);$('board').appendChild(b)})}
+function flip(b){if(lock||b.disabled||b===first)return;b.textContent=b.dataset.v;
+ if(!first){first=b;return}
+ if(first.dataset.v===b.dataset.v){first.disabled=b.disabled=true;first=null;if(++pairs===3){$('gmsg').textContent='Giỏi quá! 🎉';say('Giỏi quá ạ!')}}
+ else{lock=true;const f=first;first=null;setTimeout(()=>{f.textContent=b.textContent='❓';lock=false},900)}}
+/* gentle movement */
+const moves=['Ngồi thẳng lưng. Hít vào từ từ, thở ra từ từ. Làm ba lần.','Xoay hai cổ tay nhẹ nhàng, năm vòng mỗi bên.','Nhấc hai vai lên, rồi thả lỏng. Làm năm lần.','Nếu ngồi vững, nhấc một bàn chân lên rồi đặt xuống. Đổi chân, làm năm lần.'];let mi=-1;
+function nextMove(){mi=(mi+1)%moves.length;$('mv').textContent=moves[mi];say(moves[mi])}
+/* help */
+function sosText(j){const ph=j.relatives.map(r=>r.name+' '+r.phone).join(', ')||'chưa cài số người thân';
+ if(j.sent>0)return `Đã báo cho ${j.sent} người thân. Nếu nguy cấp, hãy gọi trực tiếp: ${ph}.`;
+ return 'CHƯA gửi được tin nhắn. Hãy gọi trực tiếp: '+ph+'.'}
+async function sos(){$('helpmsg').textContent='Đang gửi...';
+ const j=await (await fetch('/api/sos',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).json();
+ const m=sosText(j);$('helpmsg').textContent=m;say(m)}
+async function testSos(){await saveSettings0();const j=await (await fetch('/api/sos',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({test:true})})).json();
+ $('testres').textContent=j.results.length?j.results.map(r=>r.name+': '+r.status).join('; '):'Chưa có mã Telegram nào.'}
+/* settings */
+function fillSettings(){$('cam').checked=!!S.camera_consent;$('uname').value=S.name;$('rels').value=S.relatives.map(r=>[r.name,r.phone,r.chat_id||''].join(', ')).join('\n');$('rems').value=S.reminders.map(r=>r.time+', '+r.text).join('\n')}
+async function saveSettings(){await saveSettings0();go('home')}
+async function saveSettings0(){const lines=t=>t.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const i=l.indexOf(',');return [l.slice(0,i).trim(),l.slice(i+1).trim()]});const rel=t=>t.split('\n').map(l=>l.split(',').map(x=>x.trim())).filter(a=>a[0]).map(a=>({name:a[0],phone:a[1]||'',chat_id:a[2]||''}));
+ S.name=$('uname').value||S.name;S.relatives=rel($('rels').value);S.reminders=lines($('rems').value).map(([time,text])=>({time,text}));
+ const h={'content-type':'application/json'};S.camera_consent=$('cam').checked;await fetch('/api/consent',{method:'POST',headers:h,body:JSON.stringify({camera:S.camera_consent})});
+ await fetch('/api/relatives',{method:'POST',headers:h,body:JSON.stringify({name:S.name,relatives:S.relatives})});
+ await fetch('/api/reminders',{method:'POST',headers:h,body:JSON.stringify({reminders:S.reminders})})}
+fetch('/api/state').then(r=>r.json()).then(s=>{S=s;tick()});tick();
+</script></body></html>

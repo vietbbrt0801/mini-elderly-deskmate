@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "reachy-sim",
+      "runtimeExecutable": "/Users/viet/mini-elderly-deskmate/env_reachy/bin/python",
+      "runtimeArgs": ["-m", "reachy_mini.daemon.app.main", "--mockup-sim", "--headless", "--no-media", "--fastapi-port", "8002"],
+      "port": 8002
+    },
+    {
+      "name": "apk-ui",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "8311", "--bind", "127.0.0.1", "--directory", "/Users/viet/mini-elderly-deskmate/android/assets"],
+      "port": 8311
+    }
+  ]
+}
