@@ -15,7 +15,7 @@ from pathlib import Path
 import imageio_ffmpeg
 
 ROOT = Path(__file__).parent
-CLIPS_DIR = ROOT / "clips"
+CLIPS_DIR = ROOT / "testdata" / "clips"
 DB_PATH = ROOT / "audio_samples.db"
 
 

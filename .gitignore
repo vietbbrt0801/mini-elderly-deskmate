@@ -12,3 +12,6 @@ clips/
 audio_samples.db
 tts_models/
 calib_native.json
+
+# all tests and test data, kept locally only
+testdata/

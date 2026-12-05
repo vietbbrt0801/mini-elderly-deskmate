@@ -16,7 +16,7 @@ from pathlib import Path
 import yt_dlp
 
 ROOT = Path(__file__).parent
-AUDIO_DIR = ROOT / "audio"
+AUDIO_DIR = ROOT / "testdata" / "audio"
 DB_PATH = ROOT / "audio_samples.db"
 URLS_FILE = ROOT / "urls.txt"
 

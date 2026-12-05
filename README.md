@@ -1,5 +1,7 @@
 # Mini Elderly Deskmate: local demo
 
+> The Vietnamese companion for elderly people on the Reachy Mini is in [`robot/`](robot/README.md) (voice loop), [`android/`](android/README.md) (phone app) and [`reachy-mini-mcp-local/`](reachy-mini-mcp-local/LOCAL.md) (Claude control). The rest of this page describes the earlier local speech demo.
+
 A speech loop for a child-friendly English tutor robot: microphone → speech-to-text → reply → text-to-speech, with experimental pronunciation marking. Everything except the optional Claude reply runs on this computer.
 
 **Status: demo, not a product.** Pronunciation scores are validated only on synthetic voices and 40 native-speaker clips, never on children.
@@ -32,7 +34,7 @@ Copy `.env.example` to `.env` and put your key there. The key stays on this comp
 | `loop.py` | command-line version; also holds the Auden speech-to-text and voice classes |
 | `brain.py` | pluggable reply backends |
 | `pron.py` | experimental pronunciation scoring (Whisper decoder with and without audio) |
-| `calibrate_marks.py`, `test_pron.py`, `test_lambda.py` | checks used to pick thresholds |
+| `calibrate_marks.py`, `testdata/python/app/test_pron.py`, `test_lambda.py` | checks used to pick thresholds (`testdata/` is local only, ignored by Git) |
 | `discover.py`, `fetch_audio.py`, `make_clips.py` | small private test-audio tools |
 | `download_models.py`, `setup.sh` | setup |
 
