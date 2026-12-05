@@ -99,7 +99,7 @@ class Brain:
         part = ("sáng" if 5 <= now.tm_hour < 11 else "trưa" if now.tm_hour < 13 else "chiều" if now.tm_hour < 18
                 else "tối" if now.tm_hour < 22 else "khuya")
         return part, (f"Bây giờ là {now.tm_hour} giờ {now.tm_min:02d}, buổi {part}. Hãy chủ động bắt chuyện với người cao tuổi: "
-                      "chào ngắn gọn theo buổi trong ngày và hỏi MỘT câu nhẹ nhàng (ví dụ về bữa ăn, giấc ngủ, hay hôm nay họ làm gì). "
+                      f"chào ngắn gọn đúng buổi {part} (không chào theo buổi khác) và hỏi MỘT câu nhẹ nhàng (ví dụ về bữa ăn, giấc ngủ, hay hôm nay họ làm gì). "
                       "Chỉ một đến hai câu ngắn.\nBạn nói:")
 
     def opener(self, now=None) -> str:

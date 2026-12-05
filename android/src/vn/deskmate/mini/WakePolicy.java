@@ -54,6 +54,13 @@ public class WakePolicy {
         sleepPending = true;
     }
 
+    /** Someone told the robot itself to sleep: same as a manual sleep, but there is nothing left to send. */
+    public void sleptByVoice(long now, int minuteOfDay) {
+        holdAsleep(now, minuteOfDay);
+        sleepPending = false;
+        wantedAwake = false;
+    }
+
     public boolean inWindow(int minuteOfDay) {
         if (wakeMinute == sleepMinute) return false;
         if (wakeMinute < sleepMinute) return minuteOfDay >= wakeMinute && minuteOfDay < sleepMinute;

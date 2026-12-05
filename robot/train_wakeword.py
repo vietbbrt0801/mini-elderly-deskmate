@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Record your voice and train the wake phrase detector (oww.py).
 
-    env_reachy/bin/python robot/train_wakeword.py
+    env_reachy/bin/python robot/train_wakeword.py --robot     (the robot's microphone: what the loop will hear)
+    env_reachy/bin/python robot/train_wakeword.py             (this Mac's microphone, for the simulator)
 
 You say the phrase 30 times, then talk about other things for 2 minutes. The audio stays in memory only: nothing but
 the small trained classifier is saved. Stop the voice loop first so it does not answer you meanwhile.
@@ -85,7 +86,7 @@ def main():
     detect = vl.Detector(vad)
     rng = np.random.default_rng(0)
     word = config.WAKE_WORD
-    mic = MacMic()
+    mic = vl.RobotMic(config.ROBOT_HOST) if "--robot" in sys.argv else MacMic()
     stream = segments(mic.frames(), detect)
     positives = []
     print(f"\nSay \"{word}\" {POSITIVES} times, one at a time, pausing in between. Vary: near, far, soft, loud, fast, slow.")

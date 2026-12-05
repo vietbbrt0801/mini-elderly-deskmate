@@ -29,11 +29,45 @@ public class MainActivity extends Activity {
     private Core core;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
 
+    /** A YouTube link another app shared with us, waiting for the page to pick it up. */
+    private volatile String shared;
+
+    private static final java.util.regex.Pattern YOUTUBE = java.util.regex.Pattern.compile(
+            "https://(?:www\\.|m\\.|music\\.)?(?:youtube\\.com|youtu\\.be)/[^\\s\"'<>]+");
+
+    /** Only YouTube links are accepted: any app can send us text. */
+    private void takeShare(Intent i) {
+        if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
+        String text = i.getStringExtra(Intent.EXTRA_TEXT);
+        java.util.regex.Matcher m = YOUTUBE.matcher(text == null ? "" : text);
+        shared = m.find() ? m.group() : "";   // "" = something was shared that we cannot play
+        i.setAction(Intent.ACTION_MAIN);      // handle it once
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        takeShare(i);
+        web.evaluateJavascript("checkShare()", null);
+    }
+
+    /** A video was tapped in the YouTube screen: treat it like a shared link. */
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != PICK_VIDEO || result != RESULT_OK || data == null) return;
+        shared = data.getStringExtra(YouTubeActivity.LINK);
+        web.evaluateJavascript("checkShare()", null);
+    }
+
+    private static final int PICK_VIDEO = 2;
+
     @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         core = Core.get(this);
+        takeShare(getIntent());
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true);
             setTurnScreenOn(true);
@@ -156,6 +190,18 @@ public class MainActivity extends Activity {
             case "quiet":
                 core.voice.stop();
                 return obj("ok", true);
+            case "youtube":
+                runOnUiThread(() -> startActivityForResult(new Intent(this, YouTubeActivity.class), PICK_VIDEO));
+                return obj("ok", true);
+            case "youtubeApp": // the real app, already signed in; a video comes back through Share
+                open(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/"))
+                        .setPackage("com.google.android.youtube"));
+                return obj("ok", true);
+            case "shared": {
+                String link = shared;
+                shared = null;
+                return obj("ok", true, "link", link == null ? JSONObject.NULL : link);
+            }
             case "music":
                 return music(a.getString("path"), a.optJSONObject("body"));
             case "voices": {
@@ -175,15 +221,6 @@ public class MainActivity extends Activity {
                 Reminders.answer(this, a.getString("key"), a.getBoolean("done"));
                 if (a.getBoolean("done")) core.say("Dạ, tốt lắm ạ.", false, false);
                 return obj("ok", true);
-            case "sos": {
-                boolean test = a.optBoolean("test");
-                String text = test ? "[THỬ] Tin nhắn thử từ Deskmate (" + Net.now() + ")."
-                        : "🆘 " + core.data().optString("name") + " vừa nhấn nút CẦN GIÚP lúc " + Net.now()
-                        + ". Hãy gọi ngay để kiểm tra.";
-                int sent = Net.telegram(core, text);
-                if (!test) core.log("Bấm CẦN GIÚP: đã gửi " + sent + " tin");
-                return obj("ok", true, "sent", sent);
-            }
             case "battery":
                 open(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
                 return obj("ok", true);
@@ -194,10 +231,48 @@ public class MainActivity extends Activity {
 
     /** Sends one request to the music service on the robot (port 8780) with the saved code. */
     private JSONObject music(String path, JSONObject body) throws Exception {
+        JSONObject r = musicOnce(path, body);
+        // No code yet, or the robot has a new one: ask the robot for it (it only hands it out just after it starts).
+        boolean refused = r.optJSONObject("reply") != null
+                && "Wrong or missing code.".equals(r.optJSONObject("reply").optString("message"));
+        if (("no_token".equals(r.optString("error")) || refused) && pair()) r = musicOnce(path, body);
+        return r;
+    }
+
+    private String robotHostName() {
+        String host = core.data().optString("robotHost").trim().replaceFirst("^https?://", "").replaceAll("[:/].*$", "");
+        return host.isEmpty() ? "reachy-mini.local" : host;
+    }
+
+    private synchronized boolean pair() {
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL("http://" + robotHostName() + ":8780/pair").openConnection();
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(8000);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setFixedLengthStreamingMode(0);
+            c.getOutputStream().close();
+            if (c.getResponseCode() != 200) return false;
+            java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(), "UTF-8"));
+            String token = new JSONObject(in.readLine()).optString("token");
+            if (token.isEmpty()) return false;
+            JSONObject d = core.data();
+            d.put("musicToken", token);
+            core.save(d);
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
+    private JSONObject musicOnce(String path, JSONObject body) throws Exception {
         JSONObject d = core.data();
-        String host = d.optString("robotHost").trim().replaceFirst("^https?://", "").replaceAll("[:/].*$", "");
+        String host = robotHostName();
         String token = d.optString("musicToken").trim();
-        if (host.isEmpty()) host = "reachy-mini.local";
         if (token.isEmpty()) return obj("ok", false, "error", "no_token");
         java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("http://" + host + ":8780" + path).openConnection();
         try {

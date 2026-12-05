@@ -35,7 +35,7 @@ import numpy as np  # noqa: E402
 import config  # noqa: E402
 from brain import Brain  # noqa: E402
 from cues import Cues, http_antennas  # noqa: E402
-from listen_loop import FRAME, Events, ListenLoop  # noqa: E402
+from listen_loop import END_SILENCE_S, FRAME, Events, ListenLoop  # noqa: E402
 from tracking import FaceTracking, http_switch  # noqa: E402
 from wakeword import WakeMatcher, strip_marks, words  # noqa: E402
 
@@ -43,6 +43,9 @@ ASR_DIR = ROOT / "robot" / "models" / "sherpa-onnx-zipformer-vi-30M-int8-2026-02
 VAD_MODEL = ROOT / "robot" / "models" / "silero_vad.onnx"
 VOICE_DIR = ROOT / "tts_models" / "vi" / "vits-piper-vi_VN-vais1000-medium"
 SPEED = 0.9
+CANNED = ROOT / "robot" / "canned"
+GOODBYE_LINE = "Tạm biệt bạn nhé. Khi cần cứ gọi mình."
+SORRY_LINE = "Xin lỗi, con chưa trả lời được lúc này. Bác thử lại sau nhé."
 
 
 # ---- the pieces that need the models ----------------------------------------------------------
@@ -57,9 +60,11 @@ def load_models():
         silero_vad=so.SileroVadModelConfig(model=str(VAD_MODEL), threshold=0.5, min_silence_duration=0.1,
                                            min_speech_duration=0.05, window_size=FRAME),
         sample_rate=16000, num_threads=1), buffer_size_in_seconds=30)
-    tts = so.OfflineTts(so.OfflineTtsConfig(model=so.OfflineTtsModelConfig(vits=so.OfflineTtsVitsModelConfig(
-        model=str(next(VOICE_DIR.glob("*.onnx"))), tokens=str(VOICE_DIR / "tokens.txt"),
-        data_dir=str(VOICE_DIR / "espeak-ng-data")), num_threads=2)))
+    tts = None                                # to save space the robot carries two recorded lines instead (CANNED)
+    if VOICE_DIR.exists():
+        tts = so.OfflineTts(so.OfflineTtsConfig(model=so.OfflineTtsModelConfig(vits=so.OfflineTtsVitsModelConfig(
+            model=str(next(VOICE_DIR.glob("*.onnx"))), tokens=str(VOICE_DIR / "tokens.txt"),
+            data_dir=str(VOICE_DIR / "espeak-ng-data")), num_threads=2)))
     return asr, vad, tts
 
 
@@ -93,6 +98,12 @@ class Detector:
 
 # ---- the robot's microphone and speaker --------------------------------------------------------
 
+def on_robot(host: str, command: str) -> list:
+    """How to run a shell command on the robot: directly when we are on it, else over ssh."""
+    if host in ("localhost", "127.0.0.1"):
+        return ["bash", "-c", "exec " + command]
+    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=5", f"pollen@{host}", command]
+
 class RobotMic:
     """16 kHz mono audio from the robot over ssh, as FRAME-sized float arrays. Reconnects if the link or the robot's
     audio device drops (it has done that on this robot)."""
@@ -105,8 +116,7 @@ class RobotMic:
     def frames(self):
         while not self.stopped:
             cmd = "arecord -D plug:reachymini_audio_src -f S16_LE -r 16000 -c 1 -t raw 2>/dev/null"
-            self.proc = self.popen(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=5",
-                                    f"pollen@{self.host}", cmd], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            self.proc = self.popen(on_robot(self.host, cmd), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    stdin=subprocess.DEVNULL)
             buf = b""
             while not self.stopped:
@@ -142,6 +152,7 @@ def louder(x: np.ndarray, target_dbfs=config.VOICE_DBFS, max_gain=6.0, limit=0.9
 class RobotSpeaker:
     def __init__(self, tts, host, log=print, sleep=time.sleep):
         self.tts, self.api, self.log, self.sleep = tts, f"http://{host}:8000/api", log, sleep
+        self.host = host
 
     def synth(self, text: str):
         """(wav bytes, seconds) for a Vietnamese text: sentence by sentence, then made louder."""
@@ -169,15 +180,16 @@ class RobotSpeaker:
                                      method="GET" if body is None else "POST")
         return __import__("json").loads(urllib.request.urlopen(req, timeout=timeout).read() or "null")
 
-    def ensure_volume(self):
-        try:
-            if (self._json("/volume/current").get("volume") or 0) < config.SPEAKER_VOLUME:
-                self._json("/volume/set", {"volume": config.SPEAKER_VOLUME})
-        except Exception as e:
-            self.log(f"[speaker] could not check the volume: {type(e).__name__}")
+    def stream(self):
+        """A player for speech that is still arriving."""
+        return Stream(self.host)
 
     def say(self, text: str) -> float:
         """Speak on the robot and wait until it has finished. Returns the length in seconds."""
+        if text in (GOODBYE_LINE, SORRY_LINE) or self.tts is None:     # recorded in the same voice as the live replies
+            wav = (CANNED / ("goodbye.wav" if text == GOODBYE_LINE else "sorry.wav")).read_bytes()
+            with wave.open(io.BytesIO(wav)) as w:
+                return self._play(wav, w.getnframes() / w.getframerate())
         return self._play(*self.synth(text))
 
     def play_pcm(self, pcm: bytes, rate: int) -> float:
@@ -186,7 +198,6 @@ class RobotSpeaker:
         return self._play(*self.wav(x, rate))
 
     def _play(self, wav: bytes, seconds: float) -> float:
-        self.ensure_volume()
         boundary = "----deskmate" + str(time.time_ns())
         body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"voice_loop.wav\"\r\n"
                 f"Content-Type: audio/wav\r\n\r\n").encode() + wav + f"\r\n--{boundary}--\r\n".encode()
@@ -196,6 +207,125 @@ class RobotSpeaker:
         self._json("/media/play_sound", {"file": "voice_loop.wav"})
         self.sleep(seconds + 0.5)
         return seconds
+
+
+class Stream:
+    """Plays speech on the robot while it is still arriving: raw audio piped over ssh to the robot's shared output.
+    The connection is opened before the first piece exists, so no time is lost when it arrives."""
+
+    def __init__(self, host, rate=24000, popen=subprocess.Popen):
+        self.rate, self.gain, self.sent, self.broken = rate, None, 0, False
+        cmd = f"aplay -q -D plug:reachymini_audio_sink -t raw -f S16_LE -r {rate} -c 1"
+        self.proc = popen(on_robot(host, cmd),
+                          stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def feed(self, pcm: bytes, rate: int):
+        if self.broken or rate != self.rate:
+            self.broken = True
+            return
+        x = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
+        if self.gain is None:                         # one gain for the whole reply, set by its first spoken piece
+            voiced = np.abs(x[np.abs(x) > 600 / 32768.0])
+            if voiced.size > rate // 50:
+                rms = np.sqrt(np.mean(voiced ** 2))
+                self.gain = float(np.clip(10 ** (config.VOICE_DBFS / 20) / rms, 1.0, 6.0))
+        x = 0.95 * np.tanh(x * (self.gain or 1.0) / 0.95)
+        try:
+            self.proc.stdin.write((x * 32767).astype("<i2").tobytes())
+            self.proc.stdin.flush()
+            self.sent += len(x)
+        except OSError:
+            self.broken = True
+
+    def close(self) -> bool:
+        """Wait until the robot has finished playing. True if the whole reply was played."""
+        try:
+            self.proc.stdin.close()
+            code = self.proc.wait(timeout=self.sent / self.rate + 10)
+        except (OSError, subprocess.TimeoutExpired):
+            self.proc.kill()
+            return False
+        return code == 0 and not self.broken and self.sent > 0
+
+
+def other_app(api: str, get=None) -> str:
+    """The name of a Reachy app that is running (it would share the microphone, speaker and motors with us), else ""."""
+    import json
+    try:
+        raw = get(api + "/apps/current-app-status") if get else urllib.request.urlopen(
+            api + "/apps/current-app-status", timeout=5).read()
+        st = json.loads(raw) or {}
+        return st["info"]["name"] if st.get("state") in ("starting", "running") else ""
+    except Exception:
+        return ""
+
+
+def music_token(host: str, run=subprocess.run) -> str:
+    """The code of the music service on the robot, read over ssh into memory only (never printed)."""
+    try:
+        r = run(on_robot(host, "cat ~/deskmate/music_token"), capture_output=True, text=True, timeout=15)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def speaker_level(api: str, get=None):
+    """The speaker volume as the phone's slider shows it (0-100), or None if the robot does not say."""
+    import json
+    from music_service import to_slider
+    try:
+        raw = get(api + "/volume/current") if get else urllib.request.urlopen(api + "/volume/current", timeout=3).read()
+        return to_slider(json.loads(raw)["volume"])
+    except Exception:
+        return None
+
+
+def session_context(memory=None, now=None, volume=None) -> str:
+    """What every new Live session is told: the time (it cannot know it otherwise) and what it remembers."""
+    now = now or time.localtime()
+    part = Brain.opener_prompt(now)[0]
+    clock = f"Bây giờ là {now.tm_hour} giờ {now.tm_min:02d}, buổi {part}, ngày {now.tm_mday} tháng {now.tm_mon}."
+    if volume is not None:
+        clock += (f" Âm lượng loa hiện giờ là {volume} trên thang 0 đến 100. Khi được nhờ to hơn hoặc nhỏ hơn một chút, "
+                  "đổi khoảng 15 so với mức hiện tại (hoặc mức bạn vừa đặt).")
+    return clock + ("\n\n" + memory.prompt() if memory and memory.prompt() else "")
+
+
+def extra_prompt(path=ROOT / "robot" / "prompt.txt") -> str:
+    """The owner's own instructions for Gemini, from robot/prompt.txt (read when the loop starts)."""
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def hello_audio(live, text=None):
+    """A fixed line (the hello by default), made once at start in the Live voice (so it plays at once later); the text for the local voice if not."""
+    text = text or config.HELLO
+    if live:
+        try:
+            r = live.ask_text(f'Chỉ nói đúng câu này, không thêm gì: "{text}"')
+            live.forget()
+            return r.pcm, r.rate
+        except Exception as e:
+            print(f"a fixed line could not be made in the Live voice: {type(e).__name__}", flush=True)
+    return text
+
+
+def short_title(title: str) -> str:
+    """A video title without the decorations: 'Đá Tan | Ngọt (Official MV)' -> 'Đá Tan'."""
+    import re
+    t = re.split(r"\s*[|(\[]", title.strip())[0].strip(" -–")
+    return t or title.strip()
+
+
+SPEECH_LINES = ("you said", "robot says", "robot starts", "[heard]")
+
+
+def quiet_log(*parts):
+    """For running unattended: what people said never goes into a log file."""
+    if not any(w in " ".join(map(str, parts)) for w in SPEECH_LINES):
+        print(*parts, flush=True)
 
 
 # ---- putting it together -------------------------------------------------------------------------
@@ -216,7 +346,9 @@ def is_goodbye(text: str, phrases=None) -> bool:
 
 class VoiceLoop:
     def __init__(self, mic, recognize, detect, speaker, brain, cues, tracking, matcher, log=log_line, debug=False,
-                 tail_s=0.6, reset_detector=lambda: None, live=None, wake=None):
+                 tail_s=0.6, reset_detector=lambda: None, live=None, wake=None,
+                 actions=None, memory=None):
+        self.actions, self.memory = actions, memory
         self.wake = wake                              # trained detector (oww.py): decides the wake phrase while idle
         self.mic, self.speaker, self.brain, self.cues, self.tracking = mic, speaker, brain, cues, tracking
         self.live, self._last_audio = live, None          # live: replies made by Gemini Live from the person's audio
@@ -225,6 +357,13 @@ class VoiceLoop:
         self.threads = []
         events = Events(on_wake=self._woke, on_request=self._request, on_idle=self._idle)
         self.loop = ListenLoop(matcher, detect, self._transcribe, tracking.wrap(cues.wrap(events)))
+        if live is not None and hasattr(live, "push"):
+            self.loop.on_audio = live.push            # the voice goes to Gemini while the person is still speaking
+        self._heard_at, self._spoke = None, False
+        self.hello = None                             # (pcm, rate) or a text, said after the wake phrase
+        self.ask_line = self.wait_line = None         # (pcm, rate): "what do you need?" and "one moment, please"
+        self.sleep_after_s = config.SLEEP_AFTER_S
+        self._carry_on = False                        # music interrupted the chat: do not forget it
 
     # what the listening loop calls
     def _transcribe(self, audio):
@@ -239,20 +378,95 @@ class VoiceLoop:
             self.log(f"[heard] {text!r}")           # terminal only, to tune the wake phrase's spellings
         return text
 
+    def _wake_body(self):
+        try:
+            self.actions.ensure_motors()
+        except Exception as e:
+            self.log(f"[voice loop] could not wake the motors: {type(e).__name__}")
+
+    def _greet_then_listen(self):
+        try:
+            interrupted = False
+            if self.actions:
+                interrupted = bool(self.actions.pause_music())
+                self._wake_body()
+            if interrupted:                           # cutting into a song: ask what is wanted, carry on where we were
+                if self.ask_line:
+                    self.speaker.play_pcm(*self.ask_line)
+                return
+            self.brain.forget()                       # otherwise "xin chào" starts a new conversation
+            if self.live:
+                self.live.forget()
+            if isinstance(self.hello, str):
+                self.speaker.say(self.hello)
+            else:
+                self.speaker.play_pcm(*self.hello)
+        except Exception as e:
+            self.log(f"[voice loop] could not say hello: {type(e).__name__}")
+        finally:
+            time.sleep(self.tail_s)
+            self.reset_detector()
+            self.loop.pause(False)
+
     def _woke(self, remainder):
+        # called both for the wake phrase and when the robot starts a conversation itself (it is paused then)
+        if self.hello and not remainder and not self.loop.paused:
+            self.loop.pause(True)                     # do not hear our own hello
+            t = threading.Thread(target=self._greet_then_listen, daemon=True)
+            self.threads.append(t)
+            t.start()
+        elif self.actions:
+            threading.Thread(target=self._wake_body, daemon=True).start()
+            threading.Thread(target=self.actions.pause_music, daemon=True).start()
         self.log(f"{time.strftime('%H:%M:%S')} wake phrase heard: listening")
 
     def _request(self, text):
         self.log(f"{time.strftime('%H:%M:%S')} you said: {text}")
+        self._heard_at = time.monotonic()
         t = threading.Thread(target=self._answer, args=(text, self._last_audio), daemon=True)   # the mic keeps being read
         self.threads.append(t)
         t.start()
 
     def _idle(self):
         self.log(f"{time.strftime('%H:%M:%S')} conversation over; waiting for the wake phrase")
-        self.brain.forget()
-        if self.live:
-            self.live.forget()
+        carry_on, self._carry_on = self._carry_on or bool(getattr(self.actions, "held", False)
+                                                          or getattr(getattr(self.actions, "service", None), "paused", False)), False
+        if not carry_on:
+            self.brain.forget()
+            if self.live:
+                self.live.forget()
+        if self.actions:
+            threading.Thread(target=self.actions.resume_music, daemon=True).start()
+
+    def busy(self) -> bool:
+        """A conversation is on, or the robot is about to speak."""
+        return self.loop.state == "ACTIVE" or self.loop.paused or any(t.is_alive() for t in self.threads)
+
+    def announce(self, title: str, voice=None, done=lambda: None):
+        """Say which song is next (between two songs), then tell the music service to go on."""
+        def work():
+            self.loop.pause(True)
+            try:
+                line = f"Bài tiếp theo: {short_title(title)}."
+                try:
+                    r = voice.ask_text(f'Chỉ đọc đúng câu này, không thêm gì: "{line}"')
+                    voice.forget()
+                    self.speaker.play_pcm(r.pcm, r.rate)
+                except Exception:
+                    self.speaker.say(line)
+            except Exception as e:
+                self.log(f"[announce] {type(e).__name__}")
+            finally:
+                try:
+                    done()
+                finally:
+                    time.sleep(self.tail_s)
+                    self.reset_detector()
+                    self.loop.pause(False)
+        t = threading.Thread(target=work, daemon=True)
+        self.threads.append(t)
+        t.start()
+        return t
 
     # the robot starts the conversation
     def initiate(self, text=None):
@@ -266,6 +480,9 @@ class VoiceLoop:
     def _initiate(self, text):
         self.loop.pause(True)
         try:
+            if self.actions:
+                self.actions.pause_music()
+                self._wake_body()
             self.loop.begin_conversation()            # antenna swing (and camera, with consent), then open for the answer
             if text and text.strip():                 # a fixed line (a reminder) is read exactly, by our own voice
                 opener = text.strip()
@@ -289,10 +506,9 @@ class VoiceLoop:
         if not self.live:
             return False
         try:
-            r = self.live.ask_text(self.brain.opener_prompt()[1])
+            r = self._live_speak(lambda: self.live.ask_text(self.brain.opener_prompt()[1]))
             self.log(f"{time.strftime('%H:%M:%S')} robot starts (live): {r.said}")
             self.brain.note_robot(r.said or "(lời chào)")
-            self.speaker.play_pcm(r.pcm, r.rate)
             return True
         except Exception as e:
             self.log(f"[live] could not greet, using the fallback: {type(e).__name__}: {e}")
@@ -302,23 +518,80 @@ class VoiceLoop:
         if not self.live or audio is None:
             return False
         try:
-            r = self.live.ask_audio(audio)
+            streamed = getattr(self.live, "streaming", False)
+            def ask():
+                if not streamed:
+                    return self.live.ask_audio(audio)
+                try:
+                    return self.live.ask_streamed()
+                except Exception as e:         # once more, whole, on a fresh session
+                    if self._spoke:            # part of an answer was already heard: do not say it again
+                        raise
+                    self.log(f"[live] no answer ({type(e).__name__}): sending it again")
+                    return self.live.ask_audio(audio)
+            r = self._live_speak(ask)
             self.log(f"{time.strftime('%H:%M:%S')} robot says (live): {r.said}   [it heard: {r.heard}]")
-            self.speaker.play_pcm(r.pcm, r.rate)
+            if self.memory:
+                self.memory.add_turn(r.heard, r.said)
+            if self.actions:
+                if getattr(self.actions, "sleep_pending", False):
+                    time.sleep(self.sleep_after_s)    # let the goodnight settle before the head goes down
+                self.actions.after_speech()
+                if getattr(self.actions, "sleep_pending", False) or getattr(self.actions, "just_started", False):
+                    self._carry_on = bool(getattr(self.actions, "just_started", False))
+                    self.actions.sleep_pending = self.actions.just_started = False
+                    self.loop.end_conversation()
             return True
         except Exception as e:
             self.log(f"[live] could not answer, using the fallback: {type(e).__name__}: {e}")
             return False
+
+    def _live_speak(self, ask):
+        """Get a Live reply and speak it, while it arrives if the speaker can do that."""
+        open_stream = getattr(self.speaker, "stream", None)
+        player = None
+        if open_stream:
+            try:
+                player = open_stream()
+                self._spoke = False
+                def feed(piece, rate, since=self._heard_at):
+                    self._spoke = True
+                    if since and not player.sent:
+                        self.log(f"[timing] first sound {time.monotonic() - since:.1f} s after you stopped "
+                                 f"(+{END_SILENCE_S} s of waiting for you to finish)")
+                    player.feed(piece, rate)
+                self.live.on_audio = feed
+                if self.wait_line:                    # not counted as an answer: a failure still gets an apology
+                    self.live.on_command = lambda: player.feed(*self.wait_line)
+            except Exception as e:
+                self.log(f"[speaker] cannot stream: {type(e).__name__}")
+        played = False
+        try:
+            r = ask()
+        finally:
+            self._heard_at = None
+            if player:
+                self.live.on_audio = self.live.on_command = None
+                played = player.close()
+        if not played:
+            self.speaker.play_pcm(r.pcm, r.rate)
+        elif self.tail_s:
+            time.sleep(0.2)
+        return r
 
     # one turn
     def _answer(self, text, audio=None):
         self.loop.pause(True)                         # do not hear the robot's own voice
         try:
             if is_goodbye(text):
-                self.speaker.say("Tạm biệt bạn nhé. Khi cần cứ gọi mình.")
+                self.speaker.say(GOODBYE_LINE)
                 self.log(f"{time.strftime('%H:%M:%S')} goodbye")
                 return
             if self._live_answer(audio):
+                return
+            if self.live:                             # no second model in another voice: say sorry, as recorded
+                if not self._spoke:
+                    self.speaker.say(SORRY_LINE)
                 return
             reply = self.brain.reply(text)
             self.log(f"{time.strftime('%H:%M:%S')} robot says: {reply}")
@@ -390,8 +663,11 @@ def main():
     ap.add_argument("--host", default=config.ROBOT_HOST)
     ap.add_argument("--debug-heard", action="store_true", help="print every short phrase heard while waiting for the wake phrase")
     ap.add_argument("--control-port", type=int, default=8790, help="local port to make the robot start a conversation (0 = off)")
-    ap.add_argument("--greet", nargs="?", const="", default=None, metavar="TEXT",
-                    help="start a conversation as soon as the loop is ready (with TEXT, or a greeting Claude writes)")
+    ap.add_argument("--greet", nargs="?", const="", default="", metavar="TEXT",
+                    help="what to open with when the loop is ready (default: a greeting the model writes)")
+    ap.add_argument("--no-greet", dest="greet", action="store_const", const=None, help="do not speak first at start-up")
+    ap.add_argument("--quiet", action="store_true", help="never print what was said (for running unattended)")
+    ap.add_argument("--no-triggers", action="store_true", help="no set-time, face or phone-button greetings")
     ap.add_argument("--no-live", action="store_true", help="do not use Gemini Live (replies by LLM_BACKEND and the Piper voice)")
     ap.add_argument("--no-llm", action="store_true", help="do not ask Claude: the robot repeats what it heard")
     ap.add_argument("--sim", action="store_true", help="simulator: the daemon on localhost, this Mac's microphone and speakers")
@@ -401,23 +677,40 @@ def main():
         sys.modules.setdefault("voice_loop", sys.modules[__name__])
         from mac_audio import MacMic, MacSpeaker
     api = f"http://{a.host}:8000/api"
+    if a.quiet:
+        global log_line
+        log_line = quiet_log
+    busy = "" if a.sim else other_app(api)
+    if busy:
+        sys.exit(f"The robot is running the app '{busy}'. Stop it first (Reachy Mini app, or POST {api}/apps/stop-current-app), "
+                 "then start the voice loop again: only one of them can have the robot.")
     print("loading the speech models...", flush=True)
     asr, vad, tts = load_models()
     detector = Detector(vad)
     brain = Brain(config.LLM_BACKEND, config.LLM_MODEL, log=log_line)
     if a.no_llm:
         brain.reply = lambda text: f"Mình nghe bạn nói: {text}"
-    live = None
+    live = actions = memory = None
     if config.LIVE and not a.no_live and not a.no_llm:
         from gemini_live import GeminiLive, load_key
         from brain import SYSTEM
         key = load_key()
         if key:
+            from actions import Actions, DECLARATIONS
+            from memory import Memory
+            memory = Memory() if config.MEMORY else None
+            actions = Actions(a.host, memory or Memory(), sim=a.sim, log=log_line)
+            tools = [t for t in DECLARATIONS if memory or t["name"] not in ("remember", "forget")]
             live = GeminiLive(key, config.LIVE_MODEL, SYSTEM.replace("Lời người dùng được máy nhận dạng nên đôi khi sai: nếu câu nghe vô nghĩa, hãy nhẹ nhàng hỏi lại. ", "Nghe kỹ giọng người cao tuổi (nói chậm, có thể nhỏ); nếu không nghe rõ, hãy nhẹ nhàng hỏi lại. "),
-                              config.LIVE_VOICE, log=log_line)
+                              config.LIVE_VOICE, log=log_line, tools=tools, on_tool=actions,
+                              context=lambda: session_context(memory, volume=speaker_level(api)))
+            live.system += " Khi người dùng nhờ làm việc gì có sẵn công cụ thì gọi công cụ; chỉ nói đã làm khi công cụ báo đã làm. Không ghi nhớ chuyện sức khoẻ, tiền bạc trừ khi người dùng nhờ rõ ràng."
+            extra = extra_prompt()
+            if extra:                          # the file decides the language, so drop the built-in "Vietnamese only"
+                live.system = live.system.replace("Luôn trả lời bằng tiếng Việt, ", "Trả lời ") + "\n\n" + extra
         else:
             print("GEMINI_API_KEY is empty: falling back to LLM_BACKEND and the Piper voice", flush=True)
-    matcher = WakeMatcher(config.WAKE_WORD, aliases=config.WAKE_ALIASES)
+    matcher = WakeMatcher(config.WAKE_WORD, aliases=config.WAKE_ALIASES, allow_common=config.WAKE_ALLOW_COMMON)
     wake = None
     import oww
     if oww.MODEL.exists():
@@ -431,18 +724,63 @@ def main():
     loop = VoiceLoop(mic, Recognizer(asr), detector, speaker, brain,
                      Cues(*http_antennas(api), log=log_line),
                      FaceTracking(*http_switch(api, config.TRACKING_WEIGHT), consent=lambda: bool(config.CAMERA_CONSENT), log=log_line),
-                     matcher, log=log_line, debug=a.debug_heard, reset_detector=detector.reset, live=live, wake=wake)
+                     matcher, log=log_line, debug=a.debug_heard, reset_detector=detector.reset, live=live, wake=wake, actions=actions, memory=memory)
     signal_names = f"wake phrase '{config.WAKE_WORD}'" + (f" (also accepts {config.WAKE_ALIASES})" if config.WAKE_ALIASES else "")
     print(f"ready: {signal_names}; answers from {'nothing (echo mode)' if a.no_llm else config.LIVE_MODEL if live else config.LLM_BACKEND}", flush=True)
     import signal
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))     # `kill` shuts down cleanly too
     signal.signal(signal.SIGINT, signal.default_int_handler)                                 # background jobs ignore it otherwise
     control = Control(loop, a.control_port).start() if a.control_port else None
+    if config.HELLO:
+        loop.hello = hello_audio(live)
+    for attr, text in (("ask_line", config.ASK), ("wait_line", config.WAIT)):
+        if live and text:
+            line = hello_audio(live, text)
+            setattr(loop, attr, None if isinstance(line, str) else line)    # no stand-in voice for these
+    face = stop_triggers = None
+    token = "" if a.sim else music_token(a.host)
+    if actions and token:
+        from actions import ServiceMusic
+        actions.service = ServiceMusic(a.host, token)
     if a.greet is not None:
         loop.initiate(a.greet or None)
+    if not (a.sim or a.no_triggers):
+        from triggers import Button, FaceWatch, Stillness, Triggers
+        face = (FaceWatch(api, config.TRACKING_WEIGHT if config.FACE_FOLLOW else 0.0)
+                if config.FACE_GREET or config.FACE_FOLLOW else None)
+        button = Button(a.host, token) if token else None
+        if not token:
+            print("[triggers] the phone button will not work: could not read the music service's code", flush=True)
+
+        def start_talking(reason):
+            log_line(f"{time.strftime('%H:%M:%S')} starting a conversation ({reason})")
+            loop.initiate()
+        announcer = None
+        if live:
+            from gemini_live import GeminiLive, load_key
+            announcer = GeminiLive(load_key(), config.LIVE_MODEL, "Bạn là người đọc thông báo. Đọc đúng câu được đưa.",
+                                   config.LIVE_VOICE, log=log_line)
+        music = actions.service if actions else None
+
+        def next_song(title):
+            loop.announce(title, announcer, done=lambda: music and music.call("/announced", {}))
+        stop_triggers = Triggers(loop.busy, start_talking, face=face, button=button, log=log_line,
+                                 asleep=actions.asleep if actions else None,
+                                 media=(lambda: button.playing) if button else None,
+                                 announce=next_song, title=(lambda: button.announce) if button else None,
+                                 still=Stillness(api, config.TRACKING_WEIGHT if config.FACE_FOLLOW else None)).run()
+        print(f"speaks first at {', '.join(config.CHECKIN_TIMES)}; quiet {config.QUIET_HOURS[0]}-{config.QUIET_HOURS[1]}; "
+              f"face greeting {'ON (camera on while waiting)' if face else 'off'}; phone button {'on' if button else 'off'}", flush=True)
     try:
         loop.run()
     finally:
+        if stop_triggers:
+            stop_triggers.set()
+        if face:
+            try:
+                face.off()
+            except Exception:
+                print("[triggers] could not switch the camera's face tracking off", flush=True)
         if control:
             control.stop()
 

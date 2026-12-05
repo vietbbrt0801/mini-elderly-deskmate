@@ -18,7 +18,7 @@ FRAME = 512                 # samples per frame (32 ms)
 FRAME_S = FRAME / RATE
 START_FRAMES = 3            # speech frames in a row that count as a start
 WAKE_SILENCE_S = 0.6        # a short pause ends a possible wake phrase
-END_SILENCE_S = 1.5         # the elderly speak slowly: wait this long before treating a request as finished
+END_SILENCE_S = 0.8         # wait this long (1.5 was kinder to slow speakers) before treating a request as finished
 MAX_WAKE_S = 6.0            # wake phrases are short; ignore long speech while idle
 MAX_REQUEST_S = 30.0
 FOLLOW_UP_S = 8.0           # after an answer, listen this long for a follow-up without the wake word
@@ -43,6 +43,7 @@ class ListenLoop:
         self._active_quiet = 0.0
         self._in_speech = False
         self._ignoring = False         # skipping the rest of a long stretch of speech
+        self.on_audio = None           # given each piece of a request while it is being spoken
         self.paused = False            # set while the robot itself is speaking, so it cannot wake itself
 
     def begin_conversation(self):
@@ -84,6 +85,8 @@ class ListenLoop:
                 self._buf.append(frame)
                 if self._speech_run >= START_FRAMES:
                     self._in_speech, self._silence = True, 0.0
+                    if self.on_audio and self.state == "ACTIVE":
+                        self.on_audio(np.concatenate(self._buf))
             else:
                 self._speech_run, self._buf = 0, []
                 if self.state == "ACTIVE":
@@ -93,6 +96,8 @@ class ListenLoop:
                         self.events.on_idle()
             return
         self._buf.append(frame)
+        if self.on_audio and self.state == "ACTIVE":
+            self.on_audio(frame)
         self._silence = 0.0 if speech else self._silence + FRAME_S
         length = len(self._buf) * FRAME_S
         limit = MAX_REQUEST_S if self.state == "ACTIVE" else MAX_WAKE_S

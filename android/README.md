@@ -35,10 +35,9 @@ stopped backend (the mockup simulator cannot do it), Wi-Fi staying up over many 
 
 ## Where input goes
 By design, the phone takes no voice or camera input. It has no microphone or camera permission.
-The only input here is typing on the screen: medicine reminders, relatives, robot address and
+The only input here is typing on the screen: medicine reminders, robot address and
 schedule. Starting and holding a conversation, listening, a wake word and the camera belong on the
-robot (not built yet). The phone only sends output: reminder speech to the robot, and Telegram
-messages to relatives when that is switched on.
+robot (not built yet). The phone only sends output: reminder speech to the robot. Telegram messages to relatives were removed.
 
 Until the robot can hear answers, "Đã làm rồi" / "Chưa" on a reminder are still tapped on the phone.
 
@@ -46,5 +45,6 @@ Until the robot can hear answers, "Đã làm rồi" / "Chưa" on a reminder are 
 - If the phone is off, dead or away from home, there are no reminders.
 - Not an emergency or medical device. "Done" answers are self-reported.
 - The robot API has no password: anyone on the same Wi-Fi can control the robot.
-- The Telegram token is stored in the app's private storage, not separately encrypted.
+- **Tìm trên YouTube** (music screen) shows YouTube's mobile site inside the app (`YouTubeActivity`); tapping a video sends its link to the robot. Google does not allow sign-in there; **Mở ứng dụng YouTube** opens the signed-in YouTube app, and Share sends the video back. Medicine reminders are edited on the **Nhắc thuốc** screen. Search and picking were tried on a phone; playback on the robot was not.
+- The app pairs with the robot's music service by itself: within 10 minutes of the service starting, one phone can fetch the code.
 - 64-bit ARM phones only (the speech library is built for that).

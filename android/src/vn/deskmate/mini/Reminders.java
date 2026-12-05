@@ -135,12 +135,6 @@ final class Reminders {
             c.getSystemService(AlarmManager.class).cancel(intent(c, "repeat", key));
             setPending(core, key, -1);
             core.log("Không trả lời: " + textOf(key));
-            JSONObject d = core.data();
-            if (d.optBoolean("tellRelatives")) {
-                int sent = Net.telegram(core, "⏰ " + d.optString("name") + " chưa trả lời lời nhắc “" + textOf(key)
-                        + "” (" + Net.now() + "). Gia đình gọi hỏi thăm nhé.");
-                core.log("Báo người thân (không trả lời): " + sent + " tin");
-            }
             return;
         }
         // Keep the robot awake long enough to be answered, even outside its awake hours.

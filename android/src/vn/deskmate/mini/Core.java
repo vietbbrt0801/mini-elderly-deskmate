@@ -58,16 +58,16 @@ final class Core {
             def(d, "sleepTime", "21:00");
             def(d, "stayAwakeMinutes", 10);
             def(d, "alsoPhone", false);
-            def(d, "tellRelatives", false);
-            def(d, "relatives", new JSONArray());
             def(d, "reminders", new JSONArray());
-            def(d, "telegramToken", "");
             def(d, "musicToken", "");
             def(d, "ttsEngine", "");
             def(d, "ttsVoice", "");
             def(d, "log", new JSONArray());
             d.remove("apiKey"); // chat no longer runs on the phone
             d.remove("followFace");
+            d.remove("telegramToken"); // Telegram messages were removed
+            d.remove("relatives");
+            d.remove("tellRelatives");
             return d;
         } catch (JSONException e) {
             throw new IllegalStateException(e);
@@ -143,6 +143,7 @@ final class Core {
 
     /** minutes <= 0 keeps the robot awake until someone presses sleep. */
     boolean wakeFor(int minutes) {
+        newVoiceSleep();                       // an older voice "sleep" must not cancel this
         synchronized (policy) {
             policy.holdAwake(System.currentTimeMillis(), minutes);
             saveHold();
@@ -151,11 +152,38 @@ final class Core {
     }
 
     boolean extend(int minutes) {
+        newVoiceSleep();
         synchronized (policy) {
             policy.extend(System.currentTimeMillis(), minutes);
             saveHold();
         }
         return wakeNow();
+    }
+
+    /** True once for each time the robot was told by voice to sleep (the music service on the robot records it). */
+    private boolean newVoiceSleep() {
+        String token = data().optString("musicToken").trim();
+        if (token.isEmpty()) return false;
+        String host = data().optString("robotHost").trim().replaceFirst("^https?://", "").replaceAll("[:/].*$", "");
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL("http://" + (host.isEmpty() ? "reachy-mini.local" : host)
+                    + ":8780/status").openConnection();
+            c.setConnectTimeout(3000);
+            c.setReadTimeout(5000);
+            c.setRequestProperty("X-Token", token);
+            java.io.BufferedReader in = new java.io.BufferedReader(new java.io.InputStreamReader(c.getInputStream(), "UTF-8"));
+            StringBuilder out = new StringBuilder();
+            for (String line; (line = in.readLine()) != null; ) out.append(line);
+            long at = new JSONObject(out.toString()).getJSONObject("status").optLong("slept");
+            if (at == 0 || at == prefs.getLong("sleptSeen", 0)) return false;
+            prefs.edit().putLong("sleptSeen", at).apply();
+            return true;
+        } catch (java.io.IOException | JSONException e) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     private boolean wakeNow() {
@@ -186,8 +214,10 @@ final class Core {
         boolean free = s != RobotClient.State.OFFLINE && robot.isFree();
         lastState = s;
         robotFree = free;
+        boolean sleptByVoice = s != RobotClient.State.OFFLINE && newVoiceSleep();   // asked after reading the state
         WakePolicy.Action a;
         synchronized (policy) {
+            if (sleptByVoice) policy.sleptByVoice(System.currentTimeMillis(), minuteOfDay());
             a = policy.decide(System.currentTimeMillis(), minuteOfDay(), s, free);
             saveHold();
         }

@@ -33,6 +33,16 @@ The simulator needs `reachy-mini[mujoco]` in `env_reachy`. Its log shows a video
 | `--no-llm` | repeat what was heard |
 | `--control-port N` | local trigger port, default 8790, 0 = off |
 
+### The robot speaks first (`triggers.py`)
+
+- Once when the loop starts (`--no-greet` to turn off).
+- At 08:00 and 19:00 (`CHECKIN_TIMES`).
+- When it sees a face after 5 minutes without one, at most once an hour. **The camera is on while waiting**
+  (`FACE_GREET`); only "face or no face" is read.
+- When "Nói chuyện với robot" is tapped in the phone app (needs the music service running on the robot).
+
+Set times and faces are silent from 21:00 to 07:00 (`QUIET_HOURS`). `--no-triggers` turns off all but the first.
+
 Make the robot start a conversation at any time:
 
 ```bash
@@ -43,8 +53,10 @@ With `{"text": "..."}` the line is read exactly, by the Piper voice (for reminde
 
 ## What happens in a conversation
 
-1. The wake phrase, said on its own: **chuột bạch** (`WAKE_WORD` in `config.py`).
-2. One antenna swings while the robot listens; 1.5 s of quiet ends the request.
+1. The wake phrase, said on its own: **xin chào** (`WAKE_WORD` in `config.py`). It is an everyday greeting, so it can wake
+   the robot when people greet each other (`WAKE_ALLOW_COMMON`).
+2. It says hello (`HELLO`) and starts a new conversation. If it cuts into music, it only pauses the music and listens,
+   carrying on the earlier chat. One antenna swings while the robot listens; 0.8 s of quiet ends the request.
 3. The request's audio goes to Gemini Live, which answers in speech. The microphone is ignored while the robot talks.
 4. Follow-ups need no wake phrase. 8 s of quiet, or "tạm biệt", ends the conversation.
 
@@ -57,6 +69,24 @@ If Gemini fails or there is no key, the recognized words go to Claude (`claude -
 - Price on Google's page when checked: audio $3 per million tokens in, $12 out (25 tokens per second); text $0.50 in, $2 out.
 - One session per conversation, so the model remembers earlier turns.
 - Tried live: spoken greetings in the simulator. **Not yet tried: a person's spoken request, or Gemini on the real robot.**
+
+Your own instructions go in `prompt.txt` (read when the loop starts; Gemini only). It now limits conversations to
+Vietnamese and English. The backup voice (Piper) speaks Vietnamese only.
+
+Music, whether started by voice or from the phone app, pauses for a conversation and resumes after it. A chat
+interrupted by music is carried on, not started afresh.
+
+While music plays the robot holds still (head, body and antennas at zero, face following off); it follows faces again
+when the music stops or pauses. This needs the voice loop and the music service running.
+
+## Memory and actions (with Gemini only)
+
+- `memory.py`: facts the person asked to be remembered, plus the last 8 exchanges for 24 hours, as text in
+  `robot/data/memory.json` (ignored by Git). **Both are sent to Google** at the start of each session. `MEMORY = False`
+  turns it off. Show: `python3 robot/memory.py`; delete: `python3 robot/memory.py --erase`.
+- `actions.py`: the fixed list the model may call: remember, forget, play or stop music (real robot only), volume,
+  head direction, antenna wiggle, go to sleep. Asleep (motors off,
+  by voice or from the phone), it does not speak first at set times or on seeing a face; the phone button still works. Phone reminders are not connected.
 
 ## Wake phrase
 
@@ -71,12 +101,12 @@ Two methods:
 To train, stop the voice loop and run this in your own terminal (30 phrases, then 2 minutes of other talk):
 
 ```bash
-env_reachy/bin/python robot/train_wakeword.py
+env_reachy/bin/python robot/train_wakeword.py --robot
 ```
 
 The audio stays in memory; only the classifier is saved. **Not yet run with a real voice.** A run on synthetic voices only,
-with little variety, caught 90% and fired on 11 of 30 other phrases. It is trained with the Mac microphone, so train again
-for the robot's microphone and for the people who will use it.
+with little variety, caught 90% and fired on 11 of 30 other phrases. `--robot` records from the robot's microphone (without it,
+the Mac's). Train for the people who will use it.
 
 openWakeWord is installed from a local clone (`pip install --no-deps -e ~/openWakeWord`). The two feature models
 (`melspectrogram.onnx`, `embedding_model.onnx`, from its v0.5.1 release) are in `models/openwakeword/`.
@@ -94,8 +124,11 @@ openWakeWord is installed from a local clone (`pip install --no-deps -e ~/openWa
 
 - Antenna-only moves use `/move/set_target`. **Do not use `/move/goto`** for them: it makes the head sink.
 - The swing was jerky when driven over Wi-Fi and smooth when run on the robot.
-- The speaker volume has dropped by itself; the loop raises it to `SPEAKER_VOLUME` before speaking.
-- Face tracking is the robot's built-in one (`/media/tracking/enable`); tried once on the real robot, followed well.
+- The loop does not change the speaker volume: it is whatever the phone's slider (or a spoken request) last set. It has
+  dropped by itself before, so check the slider if the robot seems quiet.
+- Face tracking is the robot's built-in one; the head follows while the loop runs (`FACE_FOLLOW`).
+- Replies: the voice is sent to Gemini while it is being spoken; first sound came 1.3-1.7 s after the request ended,
+  on top of the 0.8 s of quiet that ends a request (measured with a synthetic voice).
 
 ## Files
 

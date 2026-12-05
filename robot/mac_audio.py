@@ -51,6 +51,8 @@ class MacSpeaker(RobotSpeaker):
         super().__init__(tts, "localhost", log=log)
         self._runner = run
 
+    stream = None                                 # the simulator plays each reply as one file
+
     def _play(self, wav: bytes, seconds: float) -> float:
         fd, path = tempfile.mkstemp(suffix=".wav")
         try:

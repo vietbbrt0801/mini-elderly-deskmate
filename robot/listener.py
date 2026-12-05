@@ -16,7 +16,7 @@ def make_loop(is_speech, transcribe, events=None, daemon=CUE_DAEMON, cues=None, 
     tracking = tracking or FaceTracking(*http_switch(daemon, config.TRACKING_WEIGHT),
                                         consent=lambda: bool(config.CAMERA_CONSENT), log=log)
     wrapped = tracking.wrap(cues.wrap(events))
-    matcher = WakeMatcher(config.WAKE_WORD, aliases=config.WAKE_ALIASES)
+    matcher = WakeMatcher(config.WAKE_WORD, aliases=config.WAKE_ALIASES, allow_common=config.WAKE_ALLOW_COMMON)
     loop = ListenLoop(matcher, is_speech, transcribe, wrapped)
     loop.cues, loop.tracking = cues, tracking
     return loop

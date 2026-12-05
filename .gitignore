@@ -15,3 +15,9 @@ calib_native.json
 
 # all tests and test data, kept locally only
 testdata/
+
+# what the robot remembers about people: never commit
+robot/data/
+
+# local Claude Code settings
+.claude/

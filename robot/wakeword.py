@@ -54,16 +54,17 @@ class WakeMatcher:
     utterance. Short phrases made of everyday syllables need this, otherwise ordinary sentences contain
     them. Default: on for phrases of 6 letters or fewer (tones removed)."""
 
-    def __init__(self, phrase: str, strict=None, aliases=()):
+    def __init__(self, phrase: str, strict=None, aliases=(), allow_common=False):
         """aliases: other spellings the recognizer is known to produce for the phrase (learned from
         real recordings of the real speakers). They follow the same strict rule as the phrase itself."""
         self.phrase = phrase.strip()
         self.tokens = [strip_marks(w) for w in words(self.phrase)]
         self.tokens = [t for t in self.tokens if t]
+        self.allow_common = allow_common
         problems = self.problems()
         if problems:
             raise ValueError("; ".join(problems))
-        self.strict = strict if strict is not None else sum(map(len, self.tokens)) <= STRICT_UP_TO_LETTERS
+        self.strict = strict if strict is not None else allow_common or sum(map(len, self.tokens)) <= STRICT_UP_TO_LETTERS
         self._variants = [self.tokens] + [t for t in ([strip_marks(w) for w in words(a)] for a in aliases) if t]
 
     def problems(self) -> list:
@@ -71,7 +72,7 @@ class WakeMatcher:
         joined = " ".join(self.tokens)
         if not self.tokens:
             out.append("the wake word is empty")
-        elif joined in TOO_COMMON:
+        elif joined in TOO_COMMON and not self.allow_common:
             out.append(f"'{self.phrase}' is a common phrase and would trigger by accident")
         elif len(self.tokens) < 2 and len(self.tokens[0]) < 5:
             out.append(f"'{self.phrase}' is too short: use two or more syllables")

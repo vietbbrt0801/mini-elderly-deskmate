@@ -20,6 +20,7 @@ import numpy as np
 
 URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 CHUNK_S = 0.1
+SILENT_S = 12          # no message at all for this long while an answer is due: give up on this session
 
 
 @dataclass
@@ -50,12 +51,17 @@ def to_pcm16(audio: np.ndarray) -> bytes:
 
 
 class GeminiLive:
-    def __init__(self, key, model, system, voice="Kore", log=print, connect=None, timeout=45):
+    def __init__(self, key, model, system, voice="Kore", log=print, connect=None, timeout=45,
+                 tools=None, on_tool=None, context=None):
+        self.tools, self.on_tool, self.context = tools or [], on_tool, context     # context(): memory text, per session
         self.key, self.model, self.system, self.voice, self.log, self.timeout = key, model, system, voice, log, timeout
         self._connect = connect or self._real_connect
         self._loop = None
         self._ws = None
+        self.on_audio = None                    # on_audio(pcm, rate): gets each piece of speech as it arrives
+        self.on_command = None                  # on_command(): about to run an action and nothing has been said yet
         self._lock = threading.Lock()          # one request at a time
+        self._queue = self._pump = None        # the request being sent while the person is still speaking
 
     # ---- plumbing: an event loop on its own thread, called from ordinary code ----
     def _run(self, coro):
@@ -77,13 +83,19 @@ class GeminiLive:
         return await websockets.connect(f"{URL}?key={self.key}", max_size=None, open_timeout=15, ssl=ctx)
 
     def _setup(self):
-        return {"setup": {
+        extra = self.context() if self.context else ""
+        d = {"setup": {
             "model": f"models/{self.model}",
             "generationConfig": {"responseModalities": ["AUDIO"],
                                  "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self.voice}}}},
-            "systemInstruction": {"parts": [{"text": self.system}]},
+            "systemInstruction": {"parts": [{"text": self.system + ("\n\n" + extra if extra else "")}]},
             "realtimeInputConfig": {"automaticActivityDetection": {"disabled": True}},
             "inputAudioTranscription": {}, "outputAudioTranscription": {}}}
+        if "2.5" in self.model:              # no silent "thinking" before speaking: about half a second sooner
+            d["setup"]["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
+        if self.tools:
+            d["setup"]["tools"] = [{"functionDeclarations": self.tools}]
+        return d
 
     async def _open(self):
         if self._ws is not None:
@@ -100,22 +112,44 @@ class GeminiLive:
 
     async def _collect(self):
         reply, heard, said, rate = bytearray(), [], [], 24000
+        called = repeat = waited = False        # repeat: it already said it, then acted; what follows says it again
         while True:
-            m = _decode(await self._ws.recv())
+            m = _decode(await asyncio.wait_for(self._ws.recv(), SILENT_S))
             if "error" in m:
                 raise RuntimeError(f"Gemini error: {m['error']}")
+            if "toolCall" in m:
+                answers = []
+                names = [c.get("name") for c in m["toolCall"].get("functionCalls", [])]
+                if self.on_command and not reply and not waited and any(n != "go_to_sleep" for n in names):
+                    waited = True
+                    self.on_command()           # before the action: some take seconds
+                for c in m["toolCall"].get("functionCalls", []):
+                    result = (await asyncio.to_thread(self.on_tool, c.get("name"), c.get("args") or {})
+                              if self.on_tool else "not available")
+                    answers.append({"id": c.get("id"), "name": c.get("name"), "response": {"result": result}})
+                await self._ws.send(json.dumps({"toolResponse": {"functionResponses": answers}}))
+                failed = any(str(a["response"]["result"]).startswith("Không") for a in answers)
+                repeat = bool(reply) and not failed          # a failure is news: let it be said
+                called = True
+                continue
             sc = m.get("serverContent")
             if not sc:
                 continue
-            for p in (sc.get("modelTurn") or {}).get("parts", []):
+            for p in [] if repeat else (sc.get("modelTurn") or {}).get("parts", []):
                 d = p.get("inlineData")
                 if d and d.get("data"):
-                    reply += base64.b64decode(d["data"])
+                    piece = base64.b64decode(d["data"])
+                    reply += piece
                     if "rate=" in d.get("mimeType", ""):
                         rate = int(d["mimeType"].split("rate=")[1].split(";")[0])
+                    if self.on_audio:
+                        self.on_audio(piece, rate)
             heard.append((sc.get("inputTranscription") or {}).get("text", ""))
-            said.append((sc.get("outputTranscription") or {}).get("text", ""))
+            said.append("" if repeat else (sc.get("outputTranscription") or {}).get("text", ""))
             if sc.get("turnComplete"):
+                if called and not reply:      # the turn that asked for the action; the spoken answer follows
+                    called = False
+                    continue
                 return Reply(bytes(reply), rate, "".join(heard).strip(), "".join(said).strip())
 
     async def _ask_audio(self, pcm: bytes):
@@ -128,6 +162,42 @@ class GeminiLive:
                                                     "mimeType": "audio/pcm;rate=16000"}}})
         await send({"realtimeInput": {"activityEnd": {}}})
         return await self._collect()
+
+    # ---- sending while the person speaks (halves the wait for the answer) ----
+    async def _send_live(self, queue):
+        await self._open()
+        await self._ws.send(json.dumps({"realtimeInput": {"activityStart": {}}}))
+        while (pcm := await queue.get()) is not None:
+            await self._ws.send(json.dumps({"realtimeInput": {"audio": {"data": base64.b64encode(pcm).decode(),
+                                                                        "mimeType": "audio/pcm;rate=16000"}}}))
+        await self._ws.send(json.dumps({"realtimeInput": {"activityEnd": {}}}))
+
+    async def _begin(self):
+        queue = asyncio.Queue()
+        return queue, asyncio.ensure_future(self._send_live(queue))
+
+    def push(self, audio: np.ndarray):
+        """A piece of the request, as it is heard. Never raises: ask_streamed reports failures."""
+        try:
+            if self._queue is None:
+                self._queue, self._pump = self._run(self._begin())
+            self._loop.call_soon_threadsafe(self._queue.put_nowait, to_pcm16(audio))
+        except Exception as e:
+            self.log(f"[live] could not send while listening: {type(e).__name__}")
+
+    async def _finish(self, queue, pump):
+        queue.put_nowait(None)
+        await pump
+        return await self._collect()
+
+    def ask_streamed(self) -> Reply:
+        """The pieces given to push() were the whole request: end it and get the spoken answer."""
+        queue, pump, self._queue, self._pump = self._queue, self._pump, None, None
+        return self._guard(self._finish(queue, pump))
+
+    @property
+    def streaming(self) -> bool:
+        return self._queue is not None
 
     async def _ask_text(self, text: str):
         await self._open()
@@ -165,6 +235,9 @@ class GeminiLive:
             return r
 
     def close(self):
+        pump, self._queue, self._pump = self._pump, None, None
+        if pump is not None and self._loop is not None:
+            self._loop.call_soon_threadsafe(pump.cancel)
         if self._loop is not None and self._ws is not None:
             try:
                 self._run(self._close())
