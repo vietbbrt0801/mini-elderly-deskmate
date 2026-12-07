@@ -17,3 +17,5 @@ robot/data/
 
 # Python environments (rebuild locally)
 env_*/
+
+.DS_Store
