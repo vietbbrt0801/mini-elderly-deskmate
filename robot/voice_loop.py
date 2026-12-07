@@ -362,6 +362,8 @@ class VoiceLoop:
         self._heard_at, self._spoke = None, False
         self.hello = None                             # (pcm, rate) or a text, said after the wake phrase
         self.ask_line = self.wait_line = None         # (pcm, rate): "what do you need?" and "one moment, please"
+        self.weak_line = None                         # (pcm, rate): said instead of the apology when the Wi-Fi is weak
+        self.net_weak = lambda: False
         self.sleep_after_s = config.SLEEP_AFTER_S
         self._carry_on = False                        # music interrupted the chat: do not forget it
 
@@ -591,7 +593,10 @@ class VoiceLoop:
                 return
             if self.live:                             # no second model in another voice: say sorry, as recorded
                 if not self._spoke:
-                    self.speaker.say(SORRY_LINE)
+                    if self.weak_line and self.net_weak():
+                        self.speaker.play_pcm(*self.weak_line)
+                    else:
+                        self.speaker.say(SORRY_LINE)
                 return
             reply = self.brain.reply(text)
             self.log(f"{time.strftime('%H:%M:%S')} robot says: {reply}")
@@ -680,6 +685,8 @@ def main():
     if a.quiet:
         global log_line
         log_line = quiet_log
+        from music_service import Stamped      # unattended: the output is a log file, so date each line
+        sys.stdout, sys.stderr = Stamped(sys.stdout), Stamped(sys.stderr)
     busy = "" if a.sim else other_app(api)
     if busy:
         sys.exit(f"The robot is running the app '{busy}'. Stop it first (Reachy Mini app, or POST {api}/apps/stop-current-app), "
@@ -733,7 +740,7 @@ def main():
     control = Control(loop, a.control_port).start() if a.control_port else None
     if config.HELLO:
         loop.hello = hello_audio(live)
-    for attr, text in (("ask_line", config.ASK), ("wait_line", config.WAIT)):
+    for attr, text in (("ask_line", config.ASK), ("wait_line", config.WAIT), ("weak_line", config.WEAK_NET)):
         if live and text:
             line = hello_audio(live, text)
             setattr(loop, attr, None if isinstance(line, str) else line)    # no stand-in voice for these
@@ -742,6 +749,7 @@ def main():
     if actions and token:
         from actions import ServiceMusic
         actions.service = ServiceMusic(a.host, token)
+        loop.net_weak = actions.service.weak
     if a.greet is not None:
         loop.initiate(a.greet or None)
     if not (a.sim or a.no_triggers):

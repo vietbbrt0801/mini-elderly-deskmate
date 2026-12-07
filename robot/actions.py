@@ -33,6 +33,8 @@ DECLARATIONS = [
         source={"type": "STRING", "enum": ["radio", "youtube"]}),
     _fn("stop_music", "Tắt nhạc."),
     _fn("set_volume", "Đặt âm lượng loa robot theo thang như thanh trượt trên điện thoại: 10 là rất nhỏ, 50 là vừa (một nửa), 100 là to nhất.", ["level"], level={"type": "INTEGER"}),
+    _fn("wifi_info", "Cho biết robot đang nối Wi-Fi nào và sóng mạnh hay yếu. Gọi khi người dùng hỏi robot đang dùng Wi-Fi nào, "
+                     "mạng nào, hoặc mạng có tốt không. Không đổi được Wi-Fi bằng giọng nói."),
     _fn("move_head", "Quay đầu robot sang một hướng để nhìn. KHÔNG dùng để nghỉ hay hạ đầu nghỉ (dùng go_to_sleep).", ["direction"],
         direction={"type": "STRING", "enum": ["left", "right", "up", "down", "center"]}),
     _fn("wiggle_antennas", "Vẫy hai ăng-ten cho vui."),
@@ -49,6 +51,21 @@ def _music_module():
         os.environ.setdefault("YTDLP", str(tool))
     import music
     return music
+
+
+def describe_wifi(w) -> str:
+    """The Wi-Fi as a sentence for the model to say. w is the music service's wifi dict, or None."""
+    if not w:
+        return "Không kiểm tra được Wi-Fi lúc này."
+    if not w.get("ssid"):
+        return "Robot không nối Wi-Fi nào." + ("" if w.get("online") else " Hiện không ra được Internet.")
+    level = "mạnh" if w.get("signal", 0) >= 65 else "vừa" if w.get("signal", 0) >= 35 else "yếu"
+    out = f"Robot đang nối Wi-Fi tên '{w['ssid']}', sóng {level} ({w.get('signal', 0)} phần trăm)."
+    if w.get("online") is False:
+        out += " Hiện không ra được Internet."
+    elif w.get("weak"):
+        out += " Mạng đang yếu nên robot có thể trả lời chậm."
+    return out
 
 
 class ServiceMusic:
@@ -81,6 +98,16 @@ class ServiceMusic:
         """Set it through the service, which remembers the slider number: the phone then shows exactly that."""
         if not self.call("/volume", {"level": level}).get("ok"):
             raise RuntimeError("volume")
+
+    def wifi(self) -> dict:
+        return self.call("/wifi/status", {}).get("wifi") or {}
+
+    def weak(self) -> bool:
+        """True when the robot's own network is weak or cannot reach the internet. Never raises."""
+        try:
+            return bool(self.wifi().get("weak"))
+        except Exception:
+            return False
 
     def slept(self):
         self.call("/slept", {})
@@ -182,6 +209,8 @@ class Actions:
                 except Exception:
                     self._post("/volume/set", {"volume": to_level(level)})
                 return f"Âm lượng {level}."
+            if name == "wifi_info":
+                return describe_wifi(self.service.wifi() if self.service else None)
             if name == "move_head" and args.get("direction") in HEADS:
                 self.ensure_motors()
                 self._post("/media/tracking/disable", {})        # or face following would pull the head straight back

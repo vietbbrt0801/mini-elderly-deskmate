@@ -28,8 +28,8 @@ public class RobotClient {
     public RobotClient(String host) { setHost(host); }
 
     public void setHost(String host) {
-        String h = host == null ? "" : host.trim().replaceFirst("^https?://", "").replaceAll("/.*$", "");
-        if (h.isEmpty()) h = "reachy-mini.local";
+        String h = host == null ? "" : host.trim().replaceFirst("^(?i)https?://", "").replaceAll("[/?#].*$", "");
+        if (!h.matches("^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:\\d{1,5})?$")) h = "reachy-mini.local";
         if (!h.matches(".*:\\d+$")) h = h + ":8000";
         base = "http://" + h + "/api";
     }

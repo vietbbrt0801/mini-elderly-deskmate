@@ -18,7 +18,7 @@ build-tools 36.0.0. Keep `debug.keystore`: updates must be signed with the same 
 
 ## First setup on the phone
 1. Install the APK (allow installing from this source), open it, allow notifications.
-2. Put phone and robot on the same Wi-Fi. If `reachy-mini.local` is not found, enter the robot's IP.
+2. First run: the first screen sets the robot's Wi-Fi (also in Settings). Put phone and robot on the same Wi-Fi. If `reachy-mini.local` is not found, enter the robot's IP in Settings > Nâng cao.
 3. Install a Vietnamese voice in the phone's text-to-speech settings. Use "thử giọng nói trên robot".
 4. In the battery settings, set Deskmate to unrestricted. Keep the phone charging.
 5. Add reminders, then test one a few minutes ahead with the screen off.
@@ -28,6 +28,17 @@ build-tools 36.0.0. Keep `debug.keystore`: updates must be signed with the same 
   180 s asleep with the connection up.
 - Screens checked in a computer browser with a stand-in for the phone.
 - The APK builds and its signature verifies.
+
+## Bluetooth setup (first run, and Settings > "Nối Wi-Fi cho robot qua Bluetooth")
+`Ble.java` scans for the robot's Bluetooth advert, connects, opens the robot's session with the code printed on it, lists
+Wi-Fi networks and sends the chosen one; `WifiSeal.java` encrypts the Wi-Fi password the way the robot expects
+(`reachy_mini` BLE_WIFI_PROVISIONING.md). `android/test/WifiSealTest.java` checks the maths against published test values.
+Not yet tried against a real robot. The robot's authors note this scheme does not stop someone in Bluetooth range who
+impersonates the robot during setup.
+
+## Input cleaning
+`Sanitize.java` cleans everything the page saves or sends (hidden characters, lengths, host name shape, time format, a list of
+allowed robot paths); `android/test/SanitizeTest.java` checks it without a phone. The page cleans the same things first.
 
 ## Not tested
 Most things on an Android device: alarms, background service, boot restore, Telegram, the voice picker. Anything on the real robot: audible playback, waking after power-on, restarting a
@@ -48,3 +59,7 @@ Until the robot can hear answers, "Đã làm rồi" / "Chưa" on a reminder are 
 - **Tìm trên YouTube** (music screen) shows YouTube's mobile site inside the app (`YouTubeActivity`); tapping a video sends its link to the robot. Google does not allow sign-in there; **Mở ứng dụng YouTube** opens the signed-in YouTube app, and Share sends the video back. Medicine reminders are edited on the **Nhắc thuốc** screen. Search and picking were tried on a phone; playback on the robot was not.
 - The app pairs with the robot's music service by itself: within 10 minutes of the service starting, one phone can fetch the code.
 - 64-bit ARM phones only (the speech library is built for that).
+
+## Saving settings
+
+There are no save buttons. A switch or time is saved the moment it changes; typed text is saved after a short pause or on leaving the screen (the robot address when the field is left). Deleting a reminder takes two taps. Wi-Fi connect and the SSH password change are actions and keep their own buttons.

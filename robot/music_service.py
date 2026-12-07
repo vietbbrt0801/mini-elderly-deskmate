@@ -10,6 +10,9 @@ own GStreamer into the shared output `reachymini_audio_sink`, and keeps the stat
   POST /talk                             (phone button: ask the voice loop to start a conversation)
   GET  /talk/pending                     (the voice loop asks, every 2 s, whether the button was tapped)
   GET  /status                            (what is playing, paused or not, volume, last error)
+  POST /wifi/status | /wifi/scan | /wifi/connect {"ssid","password"}   (the robot's Wi-Fi; see Wifi)
+  POST /settings/get | /settings/set {"announce": true|false}          (songs' title read out between songs)
+  POST /admin/stats | /admin/test {"name"} | /admin/password {"current","new"}     (the app's advanced menu)
   GET  /health                            (no code needed; says only that the service is up)
 
 For 10 minutes after the service starts, one phone may fetch the code with POST /pair (then pairing closes).
@@ -28,14 +31,19 @@ import os
 import re
 import secrets
 import signal
+import shutil
+import socket
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import selftest
 
 HOME = os.path.expanduser("~/deskmate")
 TOKEN_FILE = os.path.join(HOME, "music_token")
@@ -277,6 +285,276 @@ class Player:
                     "volume": vol, "error": self.error}
 
 
+# ---- the robot's Wi-Fi and the owner's settings ----------------------------------------------------
+
+WEAK_SIGNAL = 35          # percent: below this the network is called weak
+SLOW_S = 2.0              # connecting to Google takes longer than this: the network is called weak
+STALE_S = 20
+
+
+def split_nmcli(line):
+    """nmcli's terse output: fields separated by ':' with '\\:' and '\\\\' for the characters themselves."""
+    out, cur, esc = [], "", False
+    for ch in line:
+        if esc:
+            cur, esc = cur + ch, False
+        elif ch == "\\":
+            esc = True
+        elif ch == ":":
+            out.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    return out + [cur]
+
+
+def current_wifi(run=None):
+    """(name, signal 0-100) of the Wi-Fi the robot is joined to, or ("", 0)."""
+    run = run or (lambda: subprocess.run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL", "dev", "wifi", "list"],
+                                         capture_output=True, text=True, timeout=10).stdout)
+    for line in run().splitlines():
+        f = split_nmcli(line)
+        if len(f) >= 3 and f[0].strip() == "*":
+            return f[1], int(f[2] or 0)
+    return "", 0
+
+
+def probe_internet():
+    """Seconds to open a connection to Google's Gemini server, or None if that fails."""
+    t = time.monotonic()
+    try:
+        socket.create_connection(("generativelanguage.googleapis.com", 443), timeout=3).close()
+    except OSError:
+        return None
+    return time.monotonic() - t
+
+
+class Wifi:
+    """What the robot knows about its connection. Looked up in the background at most every STALE_S seconds, so asking
+    is always quick."""
+
+    def __init__(self, read=current_wifi, probe=probe_internet, clock=time.monotonic):
+        self.read, self.probe, self.clock = read, probe, clock
+        self.value = {"ssid": "", "signal": 0, "online": None, "weak": False}
+        self.at, self.busy, self.lock = None, False, threading.Lock()
+
+    def refresh(self):
+        try:
+            ssid, signal_ = self.read()
+        except Exception:
+            ssid, signal_ = "", 0
+        try:
+            took = self.probe()
+        except Exception:
+            took = None
+        weak = (bool(ssid) and signal_ < WEAK_SIGNAL) or took is None or took > SLOW_S
+        with self.lock:
+            self.value = {"ssid": ssid, "signal": signal_, "online": took is not None, "weak": weak}
+            self.at, self.busy = self.clock(), False
+
+    def snapshot(self):
+        with self.lock:
+            stale = not self.busy and (self.at is None or self.clock() - self.at > STALE_S)
+            self.busy = self.busy or stale
+            value = dict(self.value)
+        if stale:
+            threading.Thread(target=self.refresh, daemon=True).start()
+        return value
+
+    def invalidate(self):
+        with self.lock:
+            self.at = None
+
+
+def daemon_call(method, path, params=None, timeout=15):
+    """The robot's own control program, on this robot. The Wi-Fi password only ever travels here (localhost)."""
+    base = DAEMON.removesuffix("/api") if path.startswith("/wifi/") else DAEMON     # the Wi-Fi addresses have no /api
+    url = base + path + ("?" + urllib.parse.urlencode(params) if params else "")
+    req = urllib.request.Request(url, data=b"" if method == "POST" else None, method=method)
+    return json.loads(urllib.request.urlopen(req, timeout=timeout).read() or b"null")
+
+
+class Settings:
+    """Choices made in the phone app, kept on the robot."""
+    DEFAULTS = {"announce": True}
+
+    def __init__(self, path=os.path.join(HOME, "settings.json")):
+        self.path, self.lock = path, threading.Lock()
+        self.data = dict(self.DEFAULTS)
+        try:
+            saved = json.load(open(path))
+            self.data.update({k: bool(saved[k]) for k in self.DEFAULTS if k in saved})
+        except (OSError, ValueError):
+            pass
+
+    def get(self):
+        with self.lock:
+            return dict(self.data)
+
+    def set(self, values):
+        with self.lock:
+            self.data.update({k: bool(v) for k, v in values.items() if k in self.DEFAULTS})
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump(self.data, f)
+            os.replace(tmp, self.path)
+            return dict(self.data)
+
+
+# ---- cleaning what arrives ---------------------------------------------------------------------
+
+_UNSEEN = re.compile("[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff]")
+
+
+def clean(value, limit, lines=False):
+    """Text from outside: control and invisible direction characters removed, spaces tidied, cut to `limit` characters."""
+    text = _UNSEEN.sub("" if lines else " ", "" if value is None else str(value)).replace("\r", "")
+    if lines:
+        text = "\n".join(line.rstrip() for line in text.split("\n")).strip()
+    else:
+        text = " ".join(text.split())
+    return text[:limit]
+
+
+# ---- the advanced menu: facts, self-tests, the login password -------------------------------------
+
+STARTED = time.time()
+
+
+def local_ips(run=None):
+    """[(interface, address)] of this robot on the networks it is joined to."""
+    run = run or (lambda: subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"],
+                                         capture_output=True, text=True, timeout=5).stdout)
+    out = []
+    try:
+        for line in run().splitlines():
+            parts = line.split()
+            if "inet" in parts and len(parts) > 3:
+                out.append((parts[1], parts[parts.index("inet") + 1].split("/")[0]))
+    except Exception:                                   # no `ip` command: ask the system which address it would use
+        pass
+    if not out:
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sk:
+                sk.connect(("192.0.2.1", 9))            # nothing is sent: it only picks the outgoing interface
+                out.append(("", sk.getsockname()[0]))
+        except OSError:
+            pass
+    return out
+
+
+def _read(path):
+    try:
+        return open(path).read()
+    except OSError:
+        return None
+
+
+def machine_facts():
+    """What the robot's computer says about itself (None where it cannot be read)."""
+    facts = {}
+    up = _read("/proc/uptime")
+    facts["uptime_s"] = int(float(up.split()[0])) if up else None
+    try:
+        facts["load"] = [round(x, 2) for x in os.getloadavg()]
+    except OSError:
+        facts["load"] = None
+    mem = {}
+    for line in (_read("/proc/meminfo") or "").splitlines():
+        k, _, v = line.partition(":")
+        if k in ("MemTotal", "MemAvailable"):
+            mem[k] = int(v.split()[0]) // 1024
+    facts["memory_mb"] = {"total": mem.get("MemTotal"), "free": mem.get("MemAvailable")} if mem else None
+    try:
+        d = shutil.disk_usage(HOME if os.path.isdir(HOME) else "/")
+        facts["disk_mb"] = {"total": d.total // 2**20, "free": d.free // 2**20}
+    except OSError:
+        facts["disk_mb"] = None
+    t = _read("/sys/class/thermal/thermal_zone0/temp")
+    facts["cpu_c"] = round(int(t) / 1000, 1) if t and t.strip().lstrip("-").isdigit() else None
+    facts["python"] = sys.version.split()[0]
+    try:
+        import getpass
+        facts["user"] = getpass.getuser()
+    except Exception:
+        facts["user"] = None
+    facts["host"] = socket.gethostname()
+    return facts
+
+
+class Lockout:
+    """At most `limit` failed password attempts in `window` seconds."""
+
+    def __init__(self, limit=5, window=600, clock=time.monotonic):
+        self.limit, self.window, self.clock, self.fails = limit, window, clock, []
+
+    def locked(self):
+        now = self.clock()
+        self.fails = [t for t in self.fails if now - t < self.window]
+        return len(self.fails) >= self.limit
+
+    def fail(self):
+        self.fails.append(self.clock())
+
+
+def change_password(current, new, command=("passwd",), timeout=20):
+    """Change this user's login password the way a person would at the keyboard: run `passwd` and answer its questions.
+    The passwords go only into that program's terminal: never into arguments, files, logs or replies.
+    Returns "ok", "wrong_current", "rejected" (too weak or the same) or "failed"."""
+    import pty
+    import select
+    pid, fd = pty.fork()
+    if pid == 0:                                       # the child becomes passwd
+        os.environ["LC_ALL"] = "C"
+        try:
+            os.execvp(command[0], list(command))
+        finally:
+            os._exit(127)
+    seen, said, dead = "", set(), time.time() + timeout
+    try:
+        while time.time() < dead:
+            ready, _, _ = select.select([fd], [], [], 0.5)
+            if not ready:
+                continue
+            try:
+                chunk = os.read(fd, 1024)
+            except OSError:
+                break
+            if not chunk:
+                break
+            seen = (seen + chunk.decode("utf-8", "replace").lower())[-400:]
+            tail = seen.rstrip()
+            if not tail.endswith(":"):
+                continue
+            if "retype" in tail or "again" in tail or "re-enter" in tail:
+                answer, key = new, "retype"
+            elif "current" in tail or "old" in tail:
+                answer, key = current, "current"
+            elif "new" in tail:
+                answer, key = new, "new"
+            else:
+                continue
+            if key in said:                            # asked again: it refused what we sent; give up
+                break
+            said.add(key)
+            os.write(fd, (answer + "\n").encode())
+            seen = ""
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            _, status = os.waitpid(pid, 0)
+        except ChildProcessError:
+            status = 1
+    if os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0:
+        return "ok"
+    return "wrong_current" if "current" in said and "new" not in said else "rejected" if "new" in said else "failed"
+
+
+
 # ---- the web interface -------------------------------------------------------------------------
 
 def load_token():
@@ -302,6 +580,7 @@ class Autoplay:
         self.player, self.listening, self.clock = player, listening, clock
         self.find = find or (lambda vid: find_youtube(f"https://www.youtube.com/watch?v={vid}"))
         self.related = related or related_youtube
+        self.enabled = lambda: True              # False: no waiting for an announcement
         self.lock = threading.Lock()
         self.queue, self.seen, self.track, self.until, self.held, self.said, self.round = [], [], None, 0, False, False, 0
 
@@ -335,12 +614,12 @@ class Autoplay:
         with self.lock:
             if self.round == round_:
                 self.track, self.said, self.held = track, False, False
-                self.until = self.clock() + (ANNOUNCE_S if self.listening() else 0)
+                self.until = self.clock() + (ANNOUNCE_S if self.listening() and self.enabled() else 0)
 
     def announcement(self):
         """The title waiting to be announced, else ""."""
         with self.lock:
-            return self.track["title"] if self.track and not self.said and not self.held else ""
+            return self.track["title"] if self.track and self.enabled() and not self.said and not self.held else ""
 
     def announced(self):
         with self.lock:
@@ -394,7 +673,8 @@ def robot_memory():
     return None
 
 
-def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay=None, memory=None):
+def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay=None, memory=None, wifi=None,
+                 settings=None, daemon=daemon_call, probe=None, passwd=None):
     # Pairing: for a short time after the service starts, ONE phone may ask for the code, so nobody has to type it.
     pairing = {"until": time.monotonic() + pair_seconds, "lock": threading.Lock()}
 
@@ -408,12 +688,19 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
     slept = {"at": 0}                      # when someone last told the robot to sleep (the phone must not wake it again)
 
     memory = memory or robot_memory()
+    wifi = wifi or Wifi()
+    settings = settings or Settings()
+    probe = probe or probe_internet
+    passwd = passwd or change_password
+    lock_out, seen = Lockout(), {"requests": 0, "errors": 0, "last_error": ""}
+    autoplay.enabled = lambda: settings.get()["announce"]
 
     def status():
         s, gap = player.status(), autoplay.waiting()
         if gap:
             s.update(playing=not gap[1], paused=gap[1], title=gap[0], source="youtube")
         s["slept"] = slept["at"]
+        s["wifi"] = wifi.snapshot()
         return s
 
     class H(BaseHTTPRequestHandler):
@@ -423,12 +710,144 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
             pass
 
         def _send(self, code, body):
+            seen["requests"] += 1
+            if code >= 400:
+                seen["errors"] += 1
             data = json.dumps(body, ensure_ascii=False).encode()
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+
+        def _wifi(self, body):
+            """Wi-Fi requests. Nothing here may put the password into a reply or a log."""
+            try:
+                if self.path == "/wifi/status":
+                    d, err = {}, None
+                    try:
+                        d = daemon("GET", "/wifi/status", timeout=5) or {}
+                        err = (daemon("GET", "/wifi/error", timeout=5) or {}).get("error")
+                    except Exception:
+                        pass
+                    return {"ok": True, "wifi": {**wifi.snapshot(), "mode": d.get("mode", ""),
+                                                 "known": d.get("known_networks", []), "error": bool(err)}}
+                if self.path == "/wifi/scan":
+                    names = daemon("POST", "/wifi/scan_and_list", timeout=40) or []
+                    return {"ok": True, "networks": [n for n in names if n][:30]}
+                if self.path == "/wifi/connect":
+                    ssid, password = clean(body.get("ssid", ""), 64), str(body.get("password", ""))[:200]
+                    if not 1 <= len(ssid.encode()) <= 32:
+                        return {"ok": False, "message": "bad_ssid"}
+                    if password and not 8 <= len(password) <= 63:
+                        return {"ok": False, "message": "bad_password"}
+                    daemon("POST", "/wifi/reset_error", timeout=5)
+                    daemon("POST", "/wifi/connect", {"ssid": ssid, "password": password}, timeout=10)
+                    wifi.invalidate()
+                    return {"ok": True, "message": "started"}
+            except urllib.error.HTTPError as e:            # not str(e): that would hold the URL
+                return {"ok": False, "message": "busy" if e.code == 409 else "daemon"}
+            except Exception:
+                return {"ok": False, "message": "daemon"}
+            return {"ok": False, "message": "Unknown request."}
+
+        def _admin(self, body):
+            """The advanced menu. Nothing here returns the token, the password or the contents of any file."""
+            if self.path == "/admin/stats":
+                gap = autoplay.waiting()
+                heard = talk["listener"]
+                return {"ok": True, "stats": {
+                    **machine_facts(), "ips": local_ips(), "wifi": wifi.snapshot(),
+                    "service_up_s": int(time.time() - STARTED), "requests": seen["requests"], "errors": seen["errors"],
+                    "last_error": seen["last_error"], "player": {k: v for k, v in player.status().items() if k != "url"},
+                    "loop_seen_s": None if heard is None else int(time.monotonic() - heard),
+                    "between_songs": bool(gap), "settings": settings.get(), "locked": lock_out.locked()}}
+            if self.path == "/admin/test":
+                return self._test(clean(body.get("name", ""), 20))
+            if self.path == "/admin/password":
+                current, new = str(body.get("current", ""))[:200], str(body.get("new", ""))[:200]
+                if lock_out.locked():
+                    return {"ok": False, "message": "locked"}
+                if any(ord(c) < 32 or ord(c) == 127 for c in current + new) or not current:
+                    return {"ok": False, "message": "bad_input"}
+                if not 8 <= len(new) <= 64 or new == current:
+                    return {"ok": False, "message": "weak"}
+                try:
+                    result = passwd(current, new)
+                except Exception:
+                    result = "failed"
+                if result == "wrong_current":
+                    lock_out.fail()
+                return {"ok": result == "ok", "message": result}
+            return {"ok": False, "message": "Unknown request."}
+
+        def _test(self, name):
+            """One self-test: {"ok", "detail", "ms"}. Moves and sounds are small."""
+            def daemon_ok():
+                daemon("GET", "/motors/status", timeout=5)
+                return "Chương trình điều khiển robot đang chạy."
+            def internet():
+                took = probe()
+                if took is None:
+                    raise RuntimeError("Không ra được Internet.")
+                return f"Ra được Google sau {took:.1f} giây."
+            def speaker():
+                daemon("POST", "/volume/test-sound", timeout=10)
+                return "Đã phát âm thử. Hãy nghe xem robot có kêu không."
+            def motors():
+                if (daemon("GET", "/motors/status", timeout=5) or {}).get("mode") != "enabled":
+                    raise RuntimeError("Robot đang ngủ (động cơ tắt). Gọi robot dậy rồi thử lại.")
+                return "Động cơ đang bật."
+            def loop():
+                heard = talk["listener"]
+                if heard is None or time.monotonic() - heard > 15:
+                    raise RuntimeError("Chương trình trò chuyện không chạy.")
+                return "Chương trình trò chuyện đang chạy."
+            def memory_():
+                if memory is None:
+                    raise RuntimeError("Robot không có tệp trí nhớ.")
+                return f"Đọc được trí nhớ ({len([l for l in memory.text().splitlines() if l.strip()])} dòng)."
+            def wifi_():
+                wifi.refresh()
+                v = wifi.snapshot()
+                if not v["ssid"]:
+                    raise RuntimeError("Robot không nối Wi-Fi nào.")
+                if v["weak"]:
+                    raise RuntimeError(f"Wi-Fi “{v['ssid']}” yếu ({v['signal']}%).")
+                return f"Wi-Fi “{v['ssid']}”, sóng {v['signal']}%."
+            def gemini():
+                key = bool(os.environ.get("GEMINI_API_KEY"))
+                for folder in (HOME + "/app", os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))):
+                    try:
+                        key = key or any(l.startswith("GEMINI_API_KEY=") and l.split("=", 1)[1].strip().strip("\"'")
+                                         for l in open(os.path.join(folder, ".env")).read().splitlines())
+                    except OSError:
+                        pass
+                if not key:
+                    raise RuntimeError("Chưa có khoá Gemini trên robot.")
+                return internet().replace("Ra được Google", "Có khoá Gemini và ra được Google")
+            def disk():
+                free = shutil.disk_usage(HOME if os.path.isdir(HOME) else "/").free // 2**20
+                if free < 200:
+                    raise RuntimeError(f"Còn trống {free} MB: sắp đầy.")
+                return f"Còn trống {free} MB."
+            tests = {"service": lambda: "Dịch vụ nhạc trả lời.", "daemon": daemon_ok, "internet": internet, "wifi": wifi_,
+                     "speaker": speaker, "motors": motors, "loop": loop, "memory": memory_,
+                     "gemini": gemini, "disk": disk}
+            tests.update(selftest.tests(player, finder, memory, settings, daemon))        # the ones that use each part
+            if name not in tests:
+                return {"ok": False, "message": "Unknown request."}
+            t = time.monotonic()
+            if not selftest.busy.acquire(timeout=40):            # one at a time: two tests must not move the robot at once
+                ok, detail = False, "Đang chạy bài thử khác."
+            else:
+                try:
+                    ok, detail = True, tests[name]()
+                except Exception as e:
+                    ok, detail = False, str(e) if isinstance(e, (RuntimeError, Problem)) else f"Không làm được ({type(e).__name__})."
+                finally:
+                    selftest.busy.release()
+            return {"ok": True, "test": {"name": name, "ok": ok, "detail": detail, "ms": int((time.monotonic() - t) * 1000)}}
 
         def _authorised(self):
             return hmac.compare_digest(self.headers.get("X-Token", ""), token)
@@ -468,10 +887,16 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
                 if memory is None:
                     return self._send(200, {"ok": False, "message": "This robot has no memory file."})
                 if self.path != "/memory/get":
-                    new = "" if self.path == "/memory/reset" else str(body.get("text", ""))
+                    new = "" if self.path == "/memory/reset" else clean(body.get("text", ""), 3000, lines=True)
                     if not memory.set_text(new):
                         return self._send(200, {"ok": False, "message": "number"})
                 return self._send(200, {"ok": True, "text": memory.text()})
+            if self.path in ("/settings/get", "/settings/set"):
+                return self._send(200, {"ok": True, "settings": settings.set(body) if self.path.endswith("set") else settings.get()})
+            if self.path.startswith("/admin/"):
+                return self._send(200, self._admin(body))
+            if self.path.startswith("/wifi/"):
+                return self._send(200, self._wifi(body))
             if self.path == "/talk":
                 with talk["lock"]:
                     now = time.monotonic()
@@ -482,7 +907,13 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
             try:
                 if self.path in ("/play", "/queue"):
                     player.error = ""
-                    track = finder(str(body.get("query", "")), body.get("source", "radio"), body.get("episode", 0))
+                    source = body.get("source", "radio")
+                    source = source if source in ("radio", "podcast", "url", "youtube", "youtube_music") else "radio"
+                    try:
+                        episode = max(0, min(50, int(body.get("episode", 0))))
+                    except (TypeError, ValueError):
+                        episode = 0
+                    track = finder(clean(body.get("query", ""), 300), source, episode)
                     if self.path == "/queue":
                         prepared["track"] = track
                         return self._send(200, {"ok": True, "message": "Ready.", "title": track["title"]})
@@ -522,7 +953,26 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
     return H
 
 
+class Stamped:
+    """Output with the date, time and time zone at the start of every line, for the log files."""
+
+    def __init__(self, stream, clock=lambda: time.strftime("%Y-%m-%d %H:%M:%S%z ")):
+        self.stream, self.clock, self.fresh = stream, clock, True
+
+    def write(self, text):
+        for piece in text.splitlines(keepends=True):
+            if self.fresh and piece.strip():
+                piece = self.clock() + re.sub(r"^\d\d:\d\d:\d\d ", "", piece)     # no second, shorter time
+            self.stream.write(piece)
+            self.fresh = piece.endswith("\n")
+        return len(text)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
 def main():
+    sys.stdout, sys.stderr = Stamped(sys.stdout), Stamped(sys.stderr)
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8780)
     ap.add_argument("--silent", action="store_true")

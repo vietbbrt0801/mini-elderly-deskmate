@@ -19,3 +19,6 @@ robot/data/
 env_*/
 
 .DS_Store
+
+# logs fetched from the robot
+logs/

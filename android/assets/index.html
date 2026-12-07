@@ -22,6 +22,11 @@ button:active{filter:brightness(.94)}button:focus-visible{outline:4px solid var(
 .sos{background:var(--red);color:var(--red-t);border:2px solid var(--redb);grid-column:1/-1;font-size:28px;text-align:center}
 .card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px;background:var(--card)}
 .hidden{display:none!important}
+.warn{background:var(--orange);color:var(--orange-t);border-color:transparent;font-weight:600}
+.wifi select{margin:8px 0}
+#holdBar{height:10px;border-radius:5px;background:var(--line);margin:8px 0;overflow:hidden}#holdFill{height:100%;width:0;background:var(--redb)}
+pre{white-space:pre-wrap;word-break:break-word;font:14px/1.45 monospace;margin:0}
+.t{display:flex;gap:8px;align-items:center;margin:6px 0}.t button{flex:none;min-height:44px;padding:6px 12px;font-size:15px}.t span{flex:1;font-size:15px}
 .back{width:100%;color:var(--mut);margin-bottom:12px}
 #robotState{font-weight:700;margin-bottom:8px}
 #say{font-size:25px;min-height:150px;white-space:pre-wrap}
@@ -30,12 +35,12 @@ button:active{filter:brightness(.94)}button:focus-visible{outline:4px solid var(
 input,textarea,select{font:inherit;font-size:18px;color:var(--fg);background:var(--bg);padding:9px 10px;border:1px solid var(--line);border-radius:8px;width:100%;margin:4px 0}
 input[type=range]{padding:0;border:0;background:transparent;min-height:44px;margin:4px 0 0}
 input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8px}
-#settings,#meds{font-size:17px}#settings h2{font-size:19px;margin:0 0 8px}#settings p{margin:10px 0}
+#settings,#meds,#advanced,#advGate{font-size:17px}#settings h2,#advanced h2,#advGate h2{font-size:19px;margin:0 0 8px}#settings p,#advanced p{margin:10px 0}
 .note{color:var(--mut);font-size:15px}
 .rem{border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0}.rem .row{display:flex;gap:8px}.rem .row>*{flex:1}.rem button{min-height:44px;padding:6px 10px;font-size:16px}
 #log{white-space:pre-wrap;font-size:15px;color:var(--mut)}
 #alert{position:fixed;inset:0;background:var(--bg);z-index:9;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:24px;text-align:center}
-#intro{position:fixed;inset:0;background:var(--bg);z-index:8;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:24px;text-align:center;overflow:auto}
+#intro{position:fixed;inset:0;background:var(--bg);z-index:8;display:flex;flex-direction:column;justify-content:safe center;gap:18px;padding:24px;text-align:center;overflow:auto}
 #introSkip{position:absolute;top:12px;right:12px;min-height:48px;padding:8px 18px;color:var(--mut)}
 #introText{font-size:28px;font-weight:700}
 #aTime{font-size:44px}#aText{font-size:34px;font-weight:700}
@@ -51,6 +56,7 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8
    <button onclick="robot('wake',0)">∞ Thức đến khi bảo ngủ</button>
   </div>
  </div>
+ <div id="wifiWarn" class="card warn hidden"></div>
  <button class="big b4 wide" id="talkBtn" style="margin:0 0 12px;min-height:84px" onclick="talk()">💬 Nói chuyện với robot</button>
  <div id="talkMsg" class="note" style="margin-bottom:8px"></div>
  <div class="card">🔊 Âm lượng loa robot: <b id="mVolLabel">…</b>
@@ -64,12 +70,11 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8
 </section>
 
 <section id="meds" class="hidden">
- <button class="back" onclick="go('home')">⬅ Quay lại (không lưu)</button>
+ <button class="back" onclick="go('home')">⬅ Quay lại</button>
  <div id="remList"></div>
  <button class="b1 wide" onclick="addRem()">➕ Thêm lời nhắc</button>
- <button class="b2 wide" onclick="saveMeds()">Lưu</button>
  <p id="medMsg"></p>
- <p><label><input type="checkbox" id="alsoPhone">Đọc lời nhắc trên cả điện thoại và robot</label></p>
+ <p><label><input type="checkbox" id="alsoPhone" onchange="saveMeds()">Đọc lời nhắc trên cả điện thoại và robot</label></p>
  <p class="note">Chỉ nhập loại thuốc, liều và giờ theo hướng dẫn của bác sĩ hoặc dược sĩ. Ứng dụng không kiểm tra liều và không tự đổi thuốc. Để trống “Loại thuốc” nếu là việc khác, ví dụ uống nước.</p>
 </section>
 
@@ -80,6 +85,9 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8
  <button class="wide" onclick="native_('youtubeApp')">▶️ Mở ứng dụng YouTube (tài khoản của bạn)</button>
  <div class="grid" id="mTiles" style="margin-top:12px"></div>
  <p class="note">Bấm <b>Tìm trên YouTube</b>, chạm vào bài muốn nghe, robot sẽ phát. Muốn dùng tài khoản Google: mở ứng dụng YouTube, chọn bài, bấm <b>Chia sẻ</b> rồi chọn <b>Deskmate</b>.</p>
+ <div class="card" style="margin-top:12px">
+  <label><input type="checkbox" id="announceOn" onchange="announceSave()">Robot đọc tên bài hát tiếp theo giữa hai bài</label>
+  <div id="annMsg" class="note"></div></div>
  <details class="card"><summary style="font-size:20px">🔍 Tìm bài khác</summary>
   <p>Nguồn<select id="mSource"><option value="radio">Đài phát thanh</option><option value="podcast">Podcast</option><option value="youtube">YouTube</option><option value="youtube_music">YouTube Music</option></select></p>
   <p>Tên đài hoặc bài hát<input id="mQuery" autocapitalize="off" placeholder="ví dụ: VOV3"></p>
@@ -93,27 +101,53 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8
 </section>
 
 <section id="settings" class="hidden">
- <button class="back" onclick="go('home')">⬅ Quay lại (không lưu)</button>
+ <button class="back" onclick="go('home')">⬅ Quay lại</button>
+ <div class="card" id="fullSet"></div>
  <div class="card"><h2>Robot</h2>
-  <p>Địa chỉ robot (tên hoặc số IP)<input id="robotHost" autocapitalize="off"></p>
-  <p><label><input type="checkbox" id="keepConnection">Luôn giữ kết nối, kể cả khi robot ngủ (tốn pin, nên cắm sạc)</label></p>
-  <p><label><input type="checkbox" id="scheduleOn">Tự gọi robot dậy và cho ngủ theo giờ (cần bật giữ kết nối)</label></p>
-  <p>Giờ dậy<input id="wakeTime" type="time"></p>
-  <p>Giờ ngủ<input id="sleepTime" type="time"></p>
-  <p>Số phút robot thức sau mỗi lời nhắc<input id="stayAwakeMinutes" type="number" min="5" max="240"></p>
+  <p><label><input type="checkbox" id="keepConnection" onchange="saveSetting(this.id)">Luôn giữ kết nối, kể cả khi robot ngủ (tốn pin, nên cắm sạc)</label></p>
+  <p><label><input type="checkbox" id="scheduleOn" onchange="saveSetting(this.id)">Tự gọi robot dậy và cho ngủ theo giờ (cần bật giữ kết nối)</label></p>
+  <p>Giờ dậy<input id="wakeTime" type="time" onchange="saveSetting(this.id)"></p>
+  <p>Giờ ngủ<input id="sleepTime" type="time" onchange="saveSetting(this.id)"></p>
+  <p>Số phút robot thức sau mỗi lời nhắc<input id="stayAwakeMinutes" type="number" min="5" max="240" oninput="later(this.id,800,()=>saveSetting('stayAwakeMinutes'))" onchange="saveSetting(this.id,true)"></p>
   <button class="wide" onclick="native_('battery')">Mở cài đặt pin của điện thoại</button>
  </div>
-  <button class="b2 wide" onclick="saveSettings(true)">Lưu</button>
- <button class="wide" onclick="testRobot()">Lưu và thử giọng nói trên robot</button>
+ <p id="setMsg" class="note">Mọi thay đổi được lưu ngay.</p>
+ <button class="wide" onclick="testRobot()">Thử giọng nói trên robot</button>
  <p id="testres"></p>
+ <div class="card"><h2>Wi-Fi của robot</h2><div id="btSet" class="wifi"></div><hr><div id="wifiSet" class="wifi"></div></div>
  <div class="card"><h2>Trí nhớ lâu dài của robot</h2>
   <p class="note">Những điều robot nhớ về ông bà. Sửa như một đoạn văn, mỗi dòng một ý. Nội dung này được gửi cho Google khi trò chuyện.</p>
-  <textarea id="memText" rows="7" maxlength="3000" disabled></textarea>
-  <button class="b2 wide" id="memSave" onclick="memorySave()">Lưu trí nhớ</button>
+  <textarea id="memText" rows="7" maxlength="3000" disabled oninput="later('memory',1500,memorySave)" onchange="run('memory')"></textarea>
   <button class="sos wide" id="memReset" style="font-size:18px" onclick="memoryReset()">Xoá toàn bộ trí nhớ</button>
   <p id="memMsg" class="note"></p>
  </div>
  <div class="card"><h2>Nhật ký</h2><div id="log"></div></div>
+ <button class="wide" style="margin-top:24px" onclick="go('advGate')">🔧 Nâng cao (dành cho người rành kỹ thuật)</button>
+</section>
+
+<section id="advGate" class="hidden">
+ <button class="back" onclick="go('settings')">⬅ Quay lại</button>
+ <div class="card warn"><h2>⚠️ Phần dành cho người rành kỹ thuật</h2>
+  <p>Ở đây có thể đổi mật khẩu đăng nhập của robot và chạy các bài thử. Bấm nhầm có thể làm robot không đăng nhập được hoặc phát tiếng, cử động bất ngờ. Nếu không chắc, hãy bấm Quay lại.</p></div>
+ <button class="big sos wide" id="holdBtn" style="font-size:22px">Nhấn giữ 2 giây để mở</button>
+ <div id="holdBar"><div id="holdFill"></div></div>
+</section>
+
+<section id="advanced" class="hidden">
+ <button class="back" onclick="go('settings')">⬅ Quay lại</button>
+ <div class="card"><h2>Địa chỉ robot</h2>
+  <p>Tên hoặc số IP<input id="robotHost" autocapitalize="off" autocomplete="off" oninput="later('host',60000,hostSave)" onchange="run('host')"></p>
+  <div id="hostMsg" class="note"></div></div>
+ <div class="card"><h2>Địa chỉ và thông số robot</h2><pre id="advStats">Đang hỏi robot…</pre>
+  <button class="wide" onclick="advRefresh()">🔁 Làm mới</button></div>
+ <div class="card"><h2>Đổi mật khẩu SSH</h2>
+  <p class="note">Tên đăng nhập: <b id="sshUser">…</b> (không đổi được tên). Máy tính đăng nhập bằng khoá SSH không bị ảnh hưởng. Robot không gửi lại được mật khẩu, hãy ghi nhớ mật khẩu mới.</p>
+  <input id="pwCur" type="password" autocomplete="off" placeholder="Mật khẩu hiện tại">
+  <input id="pwNew" type="password" autocomplete="off" placeholder="Mật khẩu mới (8 đến 64 ký tự)">
+  <input id="pwNew2" type="password" autocomplete="off" placeholder="Nhập lại mật khẩu mới">
+  <button class="b2 wide" onclick="sshChange()">Đổi mật khẩu</button><div id="pwMsg" class="note"></div></div>
+ <div class="card"><h2>Thử chức năng</h2><div id="testList"></div>
+  <button class="b1 wide" onclick="testAll()">▶ Thử tất cả</button><div id="testMsg" class="note"></div></div>
 </section>
 </main>
 <button class="gear" onclick="go('settings')">⚙ Cài đặt</button>
@@ -121,6 +155,9 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8
  <button id="introSkip" onclick="endIntro()">Bỏ qua ✕</button>
  <div style="font-size:72px">🤖</div>
  <div id="introText"></div>
+ <div id="fullIntro" class="hidden" style="font-size:17px"></div>
+ <div id="btIntro" class="wifi hidden" style="text-align:left;font-size:17px"></div>
+ <div id="wifiIntro" class="wifi hidden" style="text-align:left;font-size:17px;border-top:1px solid var(--line);padding-top:12px"></div>
  <button class="big b2 wide" id="introNext" onclick="introStep()"></button>
  <div id="introMsg" class="note"></div>
 </div>
@@ -132,12 +169,18 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle;margin-right:8
 
 <script>
 const $=id=>document.getElementById(id);
+/* everything typed is cleaned before it is used or sent: hidden characters out, spaces tidied, length limited */
+const HIDDEN=/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g;
+const cleanText=(s,max)=>String(s??'').replace(HIDDEN,' ').replace(/\s+/g,' ').trim().slice(0,max);
+const cleanBlock=(s,max)=>String(s??'').replace(/\r/g,'').replace(/\n/g,'\uE000').replace(HIDDEN,'').replace(/\uE000/g,'\n').split('\n').map(l=>l.trimEnd()).join('\n').trim().slice(0,max);
+const cleanHost=s=>{const h=String(s??'').trim().replace(/^https?:\/\//i,'').replace(/[/?#].*$/,'');return /^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:\d{1,5})?$/.test(h)?h:''};
+const cleanSecret=(s,min,max)=>typeof s==='string'&&s.length>=min&&s.length<=max&&!/[\u0000-\u001f\u007f-\u009f]/.test(s);
 const waiting={};let seq=0;
 window.__reply=(id,r)=>{const f=waiting[id];delete waiting[id];if(f)f(r)};
 /* In a computer browser there is no phone: a stand-in so the screens can be checked. */
 const demo={name:'ông bà',robotHost:'reachy-mini.local',keepConnection:true,scheduleOn:false,wakeTime:'06:30',sleepTime:'21:00',stayAwakeMinutes:10,alsoPhone:false,reminders:[],musicToken:'',log:[]};
-const demoMusic={p:false,z:false,t:null};const demoState={state:'ASLEEP',pending:null};window.demoState=demoState;
-function fake(m,a){if(m==='music'&&a.path.startsWith('/memory')){if(a.path==='/memory/set')demo.mem=a.body.text;if(a.path==='/memory/reset')demo.mem='';return{ok:true,reply:{ok:true,text:demo.mem??'Thích nghe nhạc Trịnh.'}}}if(m==='music'){const st={playing:demoMusic.p,paused:demoMusic.z,title:demoMusic.t,source:'radio',volume:100,error:''};if(a.path==='/play'){Object.assign(demoMusic,{p:true,z:false,t:a.body.query.toUpperCase()});return{ok:true,reply:{ok:true,message:'Playing '+demoMusic.t+'.',status:{...st,playing:true,paused:false,title:demoMusic.t}}}}if(a.path==='/stop'){Object.assign(demoMusic,{p:false,z:false,t:null});}if(a.path==='/pause'){demoMusic.p=false;demoMusic.z=true}if(a.path==='/resume'){demoMusic.p=true;demoMusic.z=false}return{ok:true,reply:{ok:true,message:'ok',status:{playing:demoMusic.p,paused:demoMusic.z,title:demoMusic.t,source:'radio',volume:100,error:''}}}}if(m==='voices')return{ok:true,vietnamese:true,engine:'demo',voice:'',engines:[{id:'demo',label:'Bộ đọc mẫu'}],voices:[{id:'vi-demo',network:false},{id:'vi-demo-online',network:true}]};if(m==='data')return{ok:true,data:structuredClone(demo)};if(m==='save'){Object.assign(demo,a.data);return{ok:true}}
+const demoMusic={p:false,z:false,t:null};const demoWifi={ssid:'Nhà Lan',signal:70,online:true,weak:false};demo.settings={announce:true};window.demoWifi=demoWifi;const demoState={state:'ASLEEP',pending:null};window.demoState=demoState;
+function fake(m,a){if(m==='blePerm'||m==='bleClose')return{ok:true};if(m==='bleScan')return{ok:true,robots:[{name:'ReachyMini',address:'AA:BB:CC:DD:EE:FF',rssi:-55}]};if(m==='bleJoin')return a.pin==='AB12C'?{ok:true,reply:'OK: Connected'}:{ok:false,reply:'ERROR: Incorrect PIN'};if(m==='bleWifi')return{ok:true,status:{mode:'hotspot',connected:null,error:null},networks:['Nhà Lan','Hàng xóm']};if(m==='bleConnect'){demoWifi.ssid=a.ssid;return{ok:true,reply:'OK: Connecting to '+a.ssid}}if(m==='bleStatus')return{ok:true,status:{mode:'wlan',connected:demoWifi.ssid,error:null}};if(m==='music'&&a.path==='/admin/stats')return{ok:true,reply:{ok:true,stats:{uptime_s:93784,load:[0.4,0.5,0.6],memory_mb:{total:1800,free:900},disk_mb:{total:14000,free:6200},cpu_c:52.3,python:'3.12.3',user:'pollen',host:'reachy-mini',ips:[['wlan0','192.168.1.57']],wifi:{...demoWifi},service_up_s:4000,requests:120,errors:2,last_error:'',player:{playing:false,paused:false,volume:80,error:''},loop_seen_s:1,between_songs:false,settings:demo.settings,locked:false}}};if(m==='music'&&a.path==='/admin/test')return{ok:true,reply:{ok:true,test:{name:a.body.name,ok:a.body.name!=='speaker',detail:a.body.name==='speaker'?'Không làm được (demo).':'Ổn (demo).',ms:42}}};if(m==='music'&&a.path==='/admin/password')return{ok:true,reply:{ok:a.body.current==='demo-pass-1',message:a.body.current==='demo-pass-1'?'ok':'wrong_current'}};if(m==='music'&&a.path.startsWith('/wifi')){if(a.path==='/wifi/scan')return{ok:true,reply:{ok:true,networks:['Nhà Lan','Hàng xóm','Quán cà phê']}};if(a.path==='/wifi/connect'){if(a.body.password&&a.body.password.length<8)return{ok:true,reply:{ok:false,message:'bad_password'}};demoWifi.ssid=a.body.ssid;return{ok:true,reply:{ok:true,message:'started'}}}return{ok:true,reply:{ok:true,wifi:{...demoWifi,mode:'wlan',known:[],error:false}}}}if(m==='music'&&a.path.startsWith('/settings')){if(a.path==='/settings/set')Object.assign(demo.settings,a.body);return{ok:true,reply:{ok:true,settings:demo.settings}}}if(m==='music'&&a.path.startsWith('/memory')){if(a.path==='/memory/set')demo.mem=a.body.text;if(a.path==='/memory/reset')demo.mem='';return{ok:true,reply:{ok:true,text:demo.mem??'Thích nghe nhạc Trịnh.'}}}if(m==='music'){const st={playing:demoMusic.p,paused:demoMusic.z,title:demoMusic.t,source:'radio',volume:100,error:'',wifi:demoWifi};if(a.path==='/play'){Object.assign(demoMusic,{p:true,z:false,t:a.body.query.toUpperCase()});return{ok:true,reply:{ok:true,message:'Playing '+demoMusic.t+'.',status:{...st,playing:true,paused:false,title:demoMusic.t}}}}if(a.path==='/stop'){Object.assign(demoMusic,{p:false,z:false,t:null});}if(a.path==='/pause'){demoMusic.p=false;demoMusic.z=true}if(a.path==='/resume'){demoMusic.p=true;demoMusic.z=false}return{ok:true,reply:{ok:true,message:'ok',status:{playing:demoMusic.p,paused:demoMusic.z,title:demoMusic.t,source:'radio',volume:100,error:'',wifi:demoWifi}}}}if(m==='voices')return{ok:true,vietnamese:true,engine:'demo',voice:'',engines:[{id:'demo',label:'Bộ đọc mẫu'}],voices:[{id:'vi-demo',network:false},{id:'vi-demo-online',network:true}]};if(m==='data')return{ok:true,data:structuredClone(demo)};if(m==='save'){Object.assign(demo,a.data);return{ok:true}}
  if(m==='status')return{ok:true,minutesLeft:-1,hold:null,...demoState};if(m==='wake'||m==='extend'){demoState.state='AWAKE';return{ok:true}}
  if(m==='sleep'){demoState.state='ASLEEP';return{ok:true}}if(m==='answer'){demoState.pending=null;return{ok:true}}
  if(m==='sos')return{ok:true,sent:0};return{ok:true,robot:false}}
@@ -145,9 +188,12 @@ function native_(method,args={}){return new Promise(res=>{if(!window.Native)retu
 
 let S=structuredClone(demo),cur='home',alerting=null;
 const say=(text,wave=false)=>native_('say',{text,wave});
+let advTimer=null;
 function go(id){
- cur=id;for(const s of document.querySelectorAll('main section'))s.classList.add('hidden');$(id).classList.remove('hidden');
- musicWatch(id==='music');if(id==='home')volumeRefresh();if(id==='meds')fillMeds();if(id==='settings'){fillSettings();memoryLoad()}window.scrollTo(0,0)}
+ flush();fullStop();cur=id;for(const s of document.querySelectorAll('main section'))s.classList.add('hidden');$(id).classList.remove('hidden');
+ musicWatch(id==='music');if(id==='music')announceLoad();if(id==='home')volumeRefresh();if(id==='meds')fillMeds();if(id==='settings'){fillSettings();memoryLoad();wifiLoad('ws')}
+ if(id!=='settings')native_('bleClose')
+ clearInterval(advTimer);if(id==='advanced'){hostLoad();advRefresh();advTimer=setInterval(advRefresh,5000)}window.scrollTo(0,0)}
 function tick(){const d=new Date();$('clock').textContent=d.toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
  $('date').textContent=d.toLocaleDateString('vi-VN',{weekday:'long',day:'numeric',month:'long'})}
 const stateText={AWAKE:'🟢 Robot đang thức',ASLEEP:'🌙 Robot đang ngủ (vẫn kết nối)',STOPPED:'🟡 Đã thấy robot, phần điều khiển đang tắt',OFFLINE:'🔴 Chưa tìm thấy robot'};
@@ -169,12 +215,12 @@ async function musicCall(path,body){const r=await native_('music',{path,body:bod
  return r.reply}
 function showMusic(rep){if(!rep)return;const s=rep.status||{};
  $('nowPlaying').textContent=s.playing?'🎵 Đang phát: '+s.title:(s.paused?'⏸ Tạm dừng: '+s.title:'Chưa phát gì');
- showVolume(s.volume);
+ showVolume(s.volume);showWifi(s.wifi);
  if(rep.message)$('musicMsg').textContent=rep.ok?'':vi(rep.message);else if(s.error&&!s.playing&&!s.paused)$('musicMsg').textContent='';}
 let musicBusy=false;
 async function playNow(query,source){if(musicBusy)return;musicBusy=true;$('mPlay').disabled=true;$('musicMsg').textContent='Đang tìm và phát…';window.scrollTo(0,0);
  try{const r=await musicCall('/play',{query,source});showMusic(r);if(r&&r.ok)$('musicMsg').textContent=''}finally{musicBusy=false;$('mPlay').disabled=false}}
-function musicPlay(){const q=$('mQuery').value.trim();if(!q){$('musicMsg').textContent='Hãy nhập tên đài hoặc bài hát.';return}playNow(q,$('mSource').value)}
+function musicPlay(){const q=cleanText($('mQuery').value,300);if(!q){$('musicMsg').textContent='Hãy nhập tên đài hoặc bài hát.';return}playNow(q,$('mSource').value)}
 /* one tap, nothing to type */
 const tiles=[['📻 VOV1','VOV1','radio'],['📻 VOV3','VOV3','radio'],['🎶 Bolero','nhạc bolero trữ tình hay nhất','youtube'],['🎶 Nhạc Trịnh','nhạc Trịnh Công Sơn tuyển chọn','youtube'],['🎭 Cải lương','cải lương hay nhất','youtube'],['🎶 Dân ca','dân ca ba miền','youtube']];
 $('mTiles').replaceChildren(...tiles.map(([label,q,source])=>{const b=document.createElement('button');b.textContent=label;b.style.cssText='font-size:22px;min-height:76px';b.onclick=()=>playNow(q,source);return b}));
@@ -192,61 +238,236 @@ let volDrag=false;
 function showVolume(v){if(v==null||volDrag)return;$('mVol').value=v;$('mVolLabel').textContent=v;$('volMsg').textContent=''}
 async function volumeCall(path,body){const r=await native_('music',{path,body:body||{}});
  if(!r.ok||!r.reply||!r.reply.ok){$('volMsg').textContent='Chưa chỉnh được loa robot. Kiểm tra robot và Wi-Fi.';return}
- showVolume(r.reply.status&&r.reply.status.volume)}
+ showVolume(r.reply.status&&r.reply.status.volume);showWifi(r.reply.status&&r.reply.status.wifi)}
 async function setVolume(v){volDrag=false;await volumeCall('/volume',{level:+v})}
 function volumeRefresh(){if(cur==='home'&&!document.hidden&&!volDrag)volumeCall('/status')}
 let musicTimer=null;
 async function musicRefresh(){if(cur!=='music')return;showMusic(await musicCall('/status'))}
 function musicWatch(on){clearInterval(musicTimer);if(on){musicRefresh();musicTimer=setInterval(musicRefresh,5000)}}
+/* the robot's Wi-Fi: one panel, used in the first-run steps (prefix wi) and in settings (prefix ws) */
+const wifiText={bad_ssid:'Hãy nhập tên Wi-Fi.',bad_password:'Mật khẩu Wi-Fi phải từ 8 đến 63 ký tự.',busy:'Robot đang bận đổi mạng. Chờ một lát rồi thử lại.',daemon:'Robot chưa nhận được lệnh. Thử lại sau.'};
+const wifiLevel=n=>n>=65?'mạnh':n>=35?'vừa':'yếu';
+const wifiBox=p=>`<div id="${p}Cur" class="note"></div>
+ <button class="wide" onclick="wifiLoad('${p}')">🔁 Kiểm tra lại</button>
+ <button class="b1 wide" onclick="wifiScan('${p}')">📶 Tìm mạng Wi-Fi / đổi mạng</button>
+ <div id="${p}Form" class="hidden">
+  <select id="${p}List" aria-label="Mạng Wi-Fi tìm thấy" onchange="$('${p}Ssid').value=this.value"></select>
+  <input id="${p}Ssid" autocapitalize="off" autocomplete="off" placeholder="Tên Wi-Fi">
+  <input id="${p}Pw" type="password" autocomplete="off" placeholder="Mật khẩu Wi-Fi (có thể để trống)">
+  <label><input type="checkbox" onchange="$('${p}Pw').type=this.checked?'text':'password'">Hiện mật khẩu</label>
+  <button class="b2 wide" onclick="wifiConnect('${p}')">Nối robot vào mạng này</button>
+ </div><div id="${p}Msg" class="note"></div>`;
+$('wifiIntro').innerHTML=wifiBox('wi');$('wifiSet').innerHTML=wifiBox('ws');
+async function wifiStatus(){const r=await native_('music',{path:'/wifi/status',body:{}});return r.ok&&r.reply&&r.reply.ok?r.reply.wifi:null}
+async function wifiLoad(p){const c=$(p+'Cur');c.textContent='Đang hỏi robot…';const w=await wifiStatus();showWifi(w);
+ if(!w){c.textContent='Chưa liên lạc được với robot. Hãy bật robot và nối điện thoại cùng Wi-Fi với robot. Nếu robot chưa có Wi-Fi, nó tự phát mạng riêng “reachy-mini-ap”: nối điện thoại vào đó (mật khẩu có trong hướng dẫn của robot) rồi bấm Kiểm tra lại.';return null}
+ c.textContent=w.ssid?`📶 Robot đang nối: ${w.ssid} (sóng ${wifiLevel(w.signal)})`+(w.online===false?'. Nhưng chưa ra được Internet.':''):'Robot chưa nối Wi-Fi nào.';return w}
+async function wifiScan(p){const m=$(p+'Msg');m.textContent='Đang tìm mạng Wi-Fi quanh robot (khoảng 10 giây)…';
+ const r=await native_('music',{path:'/wifi/scan',body:{}});
+ if(!r.ok||!r.reply||!r.reply.ok){m.textContent='Chưa tìm được. Kiểm tra robot rồi thử lại.';return}
+ const sel=$(p+'List');sel.replaceChildren(...['— chọn mạng —',...r.reply.networks].map((n,i)=>{const o=document.createElement('option');o.textContent=n;o.value=i?n:'';return o}));
+ $(p+'Form').classList.remove('hidden');m.textContent=r.reply.networks.length?'':'Không thấy mạng nào. Bạn có thể gõ tên Wi-Fi.'}
+async function wifiConnect(p){const ssid=$(p+'Ssid').value.trim(),pw=$(p+'Pw').value,m=$(p+'Msg');
+ if(!ssid){m.textContent=wifiText.bad_ssid;return}
+ m.textContent='Đang gửi cho robot…';
+ const r=await native_('music',{path:'/wifi/connect',body:{ssid,password:pw}});$(p+'Pw').value='';
+ if(!r.ok||!r.reply){m.textContent='Chưa liên lạc được với robot.';return}
+ if(!r.reply.ok){m.textContent=wifiText[r.reply.message]||wifiText.daemon;return}
+ m.textContent='Robot đang nối mạng mới. Việc này mất khoảng 1 phút và robot sẽ tạm mất liên lạc với điện thoại. Đừng tắt robot.';
+ for(let i=0;i<18;i++){await new Promise(f=>setTimeout(f,5000));const w=await wifiStatus();
+  if(w&&w.ssid===ssid&&w.online!==false){m.textContent='✅ Robot đã nối Wi-Fi '+ssid;wifiLoad(p);return}
+  if(w&&w.error){m.textContent='Chưa nối được, có thể sai mật khẩu. Robot đã quay về mạng riêng “reachy-mini-ap”. Nối điện thoại vào đó rồi thử lại.';return}}
+ m.textContent='Chưa thấy robot trở lại. Nối điện thoại vào đúng Wi-Fi “'+ssid+'” rồi bấm Kiểm tra lại. Nếu mật khẩu sai, robot tự quay về mạng riêng “reachy-mini-ap”.'}
+/* a weak connection is shown on the front screen */
+function showWifi(w){const b=$('wifiWarn');if(!w||!w.weak){b.classList.add('hidden');return}
+ b.textContent=w.online===false?'⚠️ Robot đang không ra được Internet. Robot sẽ không trò chuyện được. Hãy kiểm tra Wi-Fi.':`⚠️ Wi-Fi của robot đang yếu${w.ssid?' (“'+w.ssid+'”)':''}. Robot có thể trả lời chậm. Hãy đặt robot gần bộ phát Wi-Fi hơn.`;b.classList.remove('hidden')}
+/* read out the next song's title between two songs: kept on the robot */
+async function announceLoad(){const a=$('announceOn');a.disabled=true;$('annMsg').textContent='';
+ const r=await native_('music',{path:'/settings/get',body:{}});
+ if(!r.ok||!r.reply||!r.reply.ok){$('annMsg').textContent='Chưa liên lạc được với robot.';return}
+ a.checked=!!r.reply.settings.announce;a.disabled=false}
+async function announceSave(){const a=$('announceOn');a.disabled=true;
+ const r=await native_('music',{path:'/settings/set',body:{announce:a.checked}});
+ if(!r.ok||!r.reply||!r.reply.ok){a.checked=!a.checked;$('annMsg').textContent='Chưa lưu được. Kiểm tra robot.'}else $('annMsg').textContent='✅ Đã lưu.';
+ a.disabled=false}
 /* settings */
-const texts=['robotHost','wakeTime','sleepTime'],checks=['keepConnection','scheduleOn'];
-async function load(){const r=await native_('data');if(r.ok)S=r.data}
+const texts=['wakeTime','sleepTime'],checks=['keepConnection','scheduleOn'];
+async function load(){await saving;const r=await native_('data');if(r.ok)S=r.data}
+/* there are no save buttons: every change is saved at once; typing is saved after a short pause or on leaving */
+let saving=Promise.resolve();
+const store=data=>{const p=saving.then(()=>native_('save',{data}));saving=p.catch(()=>{});return p};   /* one at a time, in order */
+const waitingSaves=new Map();
+function later(key,ms,fn){clearTimeout(waitingSaves.get(key)?.t);waitingSaves.set(key,{fn,t:setTimeout(()=>run(key),ms)})}
+function run(key){const w=waitingSaves.get(key);if(!w)return;clearTimeout(w.t);waitingSaves.delete(key);w.fn()}
+function flush(){for(const k of [...waitingSaves.keys()])run(k)}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()})
 async function fillSettings(){await load();for(const k of texts)$(k).value=S[k]||'';for(const k of checks)$(k).checked=!!S[k];$('stayAwakeMinutes').value=S.stayAwakeMinutes;
- $('log').textContent=S.log.slice().reverse().join('\n')||'Chưa có gì.';$('testres').textContent=''}
+ $('log').textContent=S.log.slice().reverse().join('\n')||'Chưa có gì.';$('testres').textContent='';$('setMsg').textContent='Mọi thay đổi được lưu ngay.'}
 /* the robot's long-term memory, kept on the robot */
 let memArmed=0;
 async function memoryCall(path,body,done){const r=await native_('music',{path,body:body||{}});
  if(!r.ok||!r.reply||!r.reply.ok){$('memMsg').textContent=r.reply&&r.reply.message==='number'?'Chưa lưu: không ghi số tài khoản, mật khẩu hay dãy số dài.':'Chưa liên lạc được với robot.';return}
  $('memText').value=r.reply.text;$('memText').disabled=false;$('memMsg').textContent=done}
-function memoryLoad(){memArmed=0;$('memReset').textContent='Xoá toàn bộ trí nhớ';$('memText').value='';$('memText').disabled=true;$('memMsg').textContent='Đang đọc từ robot…';
+function memoryLoad(){clearTimeout(waitingSaves.get('memory')?.t);waitingSaves.delete('memory');memArmed=0;$('memReset').textContent='Xoá toàn bộ trí nhớ';$('memText').value='';$('memText').disabled=true;$('memMsg').textContent='Đang đọc từ robot…';
  memoryCall('/memory/get',{},'')}
 /* an unread box must never be saved over the memory */
-function memorySave(){if($('memText').disabled)return memoryLoad();memoryCall('/memory/set',{text:$('memText').value},'✅ Đã lưu.')}
+async function memorySave(){if($('memText').disabled)return;
+ const r=await native_('music',{path:'/memory/set',body:{text:cleanBlock($('memText').value,3000)}});   /* the box is left as typed */
+ $('memMsg').textContent=r.ok&&r.reply&&r.reply.ok?'✅ Đã lưu.':r.reply&&r.reply.message==='number'?'Chưa lưu: không ghi số tài khoản, mật khẩu hay dãy số dài.':'Chưa lưu được: không liên lạc được với robot.'}
 function memoryReset(){if(Date.now()-memArmed>5000){memArmed=Date.now();$('memReset').textContent='Bấm lần nữa để xoá hết';return}
- memArmed=0;$('memReset').textContent='Xoá toàn bộ trí nhớ';memoryCall('/memory/reset',{},'✅ Đã xoá.')}
+ clearTimeout(waitingSaves.get('memory')?.t);waitingSaves.delete('memory');memArmed=0;$('memReset').textContent='Xoá toàn bộ trí nhớ';memoryCall('/memory/reset',{},'✅ Đã xoá.')}
 /* medicine reminders: edited on their own screen */
 let rems=[];
 async function fillMeds(){await load();$('alsoPhone').checked=!!S.alsoPhone;$('medMsg').textContent='';
- rems=S.reminders.map(r=>({time:r.time,medicine:r.medicine||'',note:r.note!==undefined?r.note:(r.medicine?'':r.text)}));renderRems()}
+ rems=S.reminders.map(r=>{const o={time:r.time,medicine:r.medicine||'',note:r.note!==undefined?r.note:(r.medicine?'':r.text)};o.saved={time:o.time,text:r.text,medicine:o.medicine,note:o.note};return o});renderRems()}
 async function saveMeds(){const p=collectRems();
- if(p.bad.length){$('medMsg').textContent='Chưa lưu. '+p.bad.join(' | ');return}
- const r=await native_('save',{data:{reminders:p.good,alsoPhone:$('alsoPhone').checked}});if(!r.ok){$('medMsg').textContent='Không lưu được.';return}
- await fillMeds();$('medMsg').textContent='✅ Đã lưu.'}
+ const r=await store({reminders:p.good,alsoPhone:$('alsoPhone').checked});
+ $('medMsg').textContent=!r.ok?'Không lưu được.':p.bad.length?'Chưa lưu phần này. '+p.bad.join(' | '):'✅ Đã lưu.'}
+const medsChanged=()=>later('meds',800,saveMeds);
 function renderRems(){const box=$('remList');box.replaceChildren(...rems.map((r,i)=>{
   const d=document.createElement('div');d.className='rem';
-  const mk=(tag,type,ph,val,fn)=>{const e=document.createElement(tag);if(type)e.type=type;e.placeholder=ph;e.value=val;e.oninput=()=>fn(e.value);return e};
+  const mk=(tag,type,ph,val,fn)=>{const e=document.createElement(tag);if(type)e.type=type;e.placeholder=ph;e.value=val;e.oninput=()=>{fn(e.value);medsChanged()};e.onchange=()=>run('meds');return e};
   const row=document.createElement('div');row.className='row';
   row.append(mk('input','time','Giờ',r.time,v=>r.time=v));
-  const del=document.createElement('button');del.textContent='🗑 Xoá';del.onclick=()=>{rems.splice(i,1);renderRems()};row.append(del);
+  const del=document.createElement('button');del.textContent='🗑 Xoá';let armed=0;
+  /* deleting is saved at once, so it takes two taps */
+  del.onclick=()=>{if(Date.now()-armed>5000){armed=Date.now();del.textContent='Bấm lần nữa';return}
+   rems.splice(rems.indexOf(r),1);renderRems();medsChanged();run('meds')};row.append(del);
   d.append(row,mk('input','text','Loại thuốc (ví dụ: huyết áp)',r.medicine,v=>r.medicine=v),mk('input','text','Liều, cách dùng hoặc nội dung (ví dụ: 1 viên sau ăn)',r.note,v=>r.note=v));
   return d}))}
 function addRem(){rems.push({time:'',medicine:'',note:''});renderRems()}
 /* the spoken sentence: "Uống thuốc huyết áp, 1 viên sau ăn", or just the note for other reminders */
 function remText(r){const m=r.medicine.trim(),n=r.note.trim();return m?'Uống thuốc '+m+(n?', '+n:''):n}
+/* a half-typed or repeated line is not saved; one saved before keeps its old version until the new one is complete */
 function collectRems(){const good=[],bad=[],seen=new Set();
-  rems.forEach((r,i)=>{if(!r.time&&!r.medicine.trim()&&!r.note.trim())return;const text=remText(r);
-   if(!/^\d{2}:\d{2}$/.test(r.time)||!text){bad.push('Lời nhắc '+(i+1)+': cần giờ và loại thuốc hoặc nội dung');return}
-   const key=r.time+'|'+text;if(seen.has(key)){bad.push('Lời nhắc '+(i+1)+' bị trùng');return}seen.add(key);
-   good.push({time:r.time,text,medicine:r.medicine.trim(),note:r.note.trim()})});return{good,bad}}
-async function saveSettings(leave){
- const d={stayAwakeMinutes:Math.min(240,Math.max(5,parseInt($('stayAwakeMinutes').value)||10))};
- for(const k of texts)d[k]=$(k).value.trim();for(const k of checks)d[k]=$(k).checked;
- const r=await native_('save',{data:d});if(!r.ok){$('testres').textContent='Không lưu được.';return false}
- await load();if(leave)go('home');return true}
-async function testRobot(){if(!await saveSettings(false))return;$('testres').textContent='Đang thử…';
+  const add=o=>{const key=o.time+'|'+o.text;if(seen.has(key))return false;seen.add(key);good.push(o);return true};
+  rems.forEach((r,i)=>{const o={time:r.time,medicine:cleanText(r.medicine,80),note:cleanText(r.note,150)};
+   if(!o.time&&!o.medicine&&!o.note&&!r.saved)return;o.text=remText(o);
+   if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(o.time)||!o.text){bad.push('Lời nhắc '+(i+1)+': cần giờ và loại thuốc hoặc nội dung');if(r.saved)add(r.saved);return}
+   if(!add(o)){bad.push('Lời nhắc '+(i+1)+' bị trùng');if(r.saved)add(r.saved);return}
+   r.saved=o});return{good,bad}}
+/* one setting, the moment it is changed */
+async function saveSetting(id,tidy){waitingSaves.delete(id);const el=$(id);let v;
+ if(el.type==='checkbox')v=el.checked;
+ else if(id==='stayAwakeMinutes'){const n=parseInt(el.value);if(!n){if(tidy)el.value=S[id];return}v=Math.min(240,Math.max(5,n));if(tidy)el.value=v}
+ else{v=cleanText(el.value,64);if(!v)return}
+ const r=await store({[id]:v});
+ if(r.ok){S[id]=v;$('setMsg').textContent='✅ Đã lưu.'}else{$('setMsg').textContent='Không lưu được.';if(el.type==='checkbox')el.checked=!!S[id];else el.value=S[id]||''}}
+async function testRobot(){flush();await saving;$('testres').textContent='Đang thử…';
  const v=await native_('voiceCheck');if(!v.ok){$('testres').textContent='Điện thoại chưa có giọng đọc tiếng Việt. Cài trong phần Chuyển văn bản thành giọng nói của điện thoại.';return}
  await native_('wake',{minutes:10});const r=await native_('say',{text:'Xin chào, con là bạn đồng hành của ông bà.',wave:true});
  $('testres').textContent=r.robot?'Robot đã nhận âm thanh. Hãy kiểm tra xem có nghe rõ không.':'Robot chưa nhận được. Điện thoại đã đọc thay.'}
+/* the robot's address, kept in the advanced menu */
+async function hostLoad(){$('hostMsg').textContent='';await load();$('robotHost').value=S.robotHost||''}
+async function hostSave(){const host=cleanHost($('robotHost').value),m=$('hostMsg');if(host===S.robotHost){m.textContent='';return}
+ if(!host){m.textContent='Địa chỉ chưa đúng. Chỉ dùng chữ, số, dấu chấm và dấu gạch ngang, ví dụ reachy-mini.local hoặc 192.168.1.57.';return}
+ const r=await store({robotHost:host});if(!r.ok){m.textContent='Không lưu được.';return}
+ await load();if(cur==='advanced'){$('robotHost').value=S.robotHost;m.textContent='✅ Đã lưu.';advRefresh()}}
+/* advanced menu: opened by holding a button; the robot's facts, its login password, self-tests */
+(()=>{let t=null,t0=0,raf=0;const b=$('holdBtn'),f=$('holdFill');
+ const stop=()=>{clearTimeout(t);cancelAnimationFrame(raf);f.style.width='0'};
+ const bar=()=>{f.style.width=Math.min(100,(Date.now()-t0)/20)+'%';raf=requestAnimationFrame(bar)};
+ b.addEventListener('pointerdown',e=>{e.preventDefault();t0=Date.now();bar();t=setTimeout(()=>{stop();go('advanced')},2000)});
+ for(const ev of ['pointerup','pointerleave','pointercancel'])b.addEventListener(ev,stop);
+ b.addEventListener('contextmenu',e=>e.preventDefault())})();
+const dur=s=>s==null?'?':s>=86400?Math.floor(s/86400)+' ngày '+Math.floor(s%86400/3600)+' giờ':s>=3600?Math.floor(s/3600)+' giờ '+Math.floor(s%3600/60)+' phút':Math.floor(s/60)+' phút '+s%60+' giây';
+function statsText(st,rtt){const q=v=>v==null?'?':v,L=[];
+ L.push('Địa chỉ điện thoại đang dùng: '+(S.robotHost||'?'));
+ L.push('Địa chỉ trên mạng của robot: '+(st.ips.length?st.ips.map(([i,a])=>(i?i+' ':'')+a).join(', '):'không rõ'));
+ L.push('Tên máy: '+q(st.host)+'    Tài khoản SSH: '+q(st.user));
+ L.push('Wi-Fi: '+(st.wifi.ssid?st.wifi.ssid+' '+st.wifi.signal+'%':'chưa nối')+(st.wifi.online===false?' (không ra Internet)':st.wifi.weak?' (yếu)':''));
+ L.push('Robot bật được: '+dur(st.uptime_s)+'    Dịch vụ nhạc chạy: '+dur(st.service_up_s));
+ L.push('CPU: '+q(st.cpu_c)+' °C    Tải: '+(st.load?st.load.join(' / '):'?'));
+ L.push('Bộ nhớ trống: '+(st.memory_mb?st.memory_mb.free+' / '+st.memory_mb.total+' MB':'?')+'    Ổ đĩa trống: '+(st.disk_mb?st.disk_mb.free+' / '+st.disk_mb.total+' MB':'?'));
+ L.push('Chương trình trò chuyện: '+(st.loop_seen_s!=null&&st.loop_seen_s<15?'đang chạy':'không thấy'));
+ L.push('Nhạc: '+(st.player.playing?'đang phát':st.player.paused?'tạm dừng':'không phát')+', âm lượng '+q(st.player.volume)+(st.player.error?', lỗi: '+st.player.error:''));
+ L.push('Yêu cầu đã nhận: '+st.requests+', lỗi: '+st.errors+'    Python '+q(st.python));
+ L.push('Điện thoại hỏi robot mất: '+rtt+' ms    Đọc tên bài tiếp theo: '+(st.settings.announce?'bật':'tắt'));
+ return L.join('\n')}
+async function advRefresh(){const t=performance.now();const r=await native_('music',{path:'/admin/stats',body:{}});
+ if(!r.ok||!r.reply||!r.reply.ok){$('advStats').textContent='Chưa liên lạc được với robot.\nĐịa chỉ điện thoại đang dùng: '+(S.robotHost||'?');return}
+ $('sshUser').textContent=r.reply.stats.user||'?';$('advStats').textContent=statsText(r.reply.stats,Math.round(performance.now()-t))}
+const pwText={wrong_current:'Mật khẩu hiện tại không đúng.',weak:'Mật khẩu mới phải từ 8 đến 64 ký tự và khác mật khẩu cũ.',rejected:'Robot không nhận mật khẩu mới (quá dễ đoán). Hãy chọn mật khẩu khác.',locked:'Nhập sai quá nhiều lần. Chờ 10 phút rồi thử lại.',bad_input:'Mật khẩu có ký tự không hợp lệ.',failed:'Robot chưa đổi được mật khẩu.'};
+async function sshChange(){const cur=$('pwCur').value,nw=$('pwNew').value,m=$('pwMsg');
+ if(nw!==$('pwNew2').value){m.textContent='Hai ô mật khẩu mới không giống nhau.';return}
+ if(!cleanSecret(cur,1,128)||!cleanSecret(nw,8,64)){m.textContent=pwText.weak;return}
+ m.textContent='Đang đổi…';const r=await native_('music',{path:'/admin/password',body:{current:cur,new:nw}});
+ for(const k of ['pwCur','pwNew','pwNew2'])$(k).value='';
+ if(!r.ok||!r.reply){m.textContent='Chưa liên lạc được với robot.';return}
+ m.textContent=r.reply.ok?'✅ Đã đổi mật khẩu. Hãy ghi nhớ mật khẩu mới.':(pwText[r.reply.message]||pwText.failed)}
+const tests=[['service','Dịch vụ nhạc'],['daemon','Điều khiển robot'],['startup','Tự chạy khi bật máy'],['clock','Đồng hồ'],['power','Nguồn và nhiệt độ'],['disk','Bộ nhớ trống'],['wifi','Wi-Fi'],['wifiscan','Dò mạng Wi-Fi'],['internet','Internet'],['bluetooth','Bluetooth'],['gemini','Khoá Gemini'],['live','Gemini trả lời bằng giọng'],['speech','Nhận giọng nói'],['loop','Trò chuyện'],['memory','Đọc trí nhớ'],['memorywrite','Ghi trí nhớ'],['settings','Lưu cài đặt'],['speaker','Loa'],['mic','Micro'],['volume','Chỉnh âm lượng'],['radio','Phát đài'],['youtube','Tìm trên YouTube'],['camera','Camera'],['imu','Cảm biến thăng bằng'],['motors','Động cơ'],['antennas','Hai ăng-ten'],['head','Quay đầu'],['body','Xoay thân'],['sleepwake','Ngủ và thức dậy']];
+$('testList').replaceChildren(...tests.map(([id,label])=>{const d=document.createElement('div');d.className='t';
+ const sp=document.createElement('span');sp.id='t_'+id;sp.textContent=label;const b=document.createElement('button');b.textContent='Thử';b.onclick=()=>runTest(id);d.append(sp,b);return d}));
+async function runTest(id){const sp=$('t_'+id),label=tests.find(x=>x[0]===id)[1];sp.textContent='⏳ '+label+'…';
+ const r=await native_('music',{path:'/admin/test',body:{name:id}});
+ if(!r.ok||!r.reply||!r.reply.ok){sp.textContent='❌ '+label+': chưa liên lạc được với robot';return false}
+ const t=r.reply.test;sp.textContent=(t.ok?'✅ ':'❌ ')+label+': '+t.detail+' ('+t.ms+' ms)';return t.ok}
+/* the whole robot, one part at a time: at the top of Settings (fs) and as the second first-run step (fi) */
+const fullBox=p=>`<button class="b1 wide" id="${p}Go" onclick="fullRun('${p}')">🧪 Kiểm tra toàn bộ robot</button>
+ <div class="note">Khoảng 2 phút. Robot sẽ cử động, đi ngủ rồi thức dậy, phát tiếng và vài giây đài. Nên đặt robot trên bàn, không có vật cản.</div>
+ <div id="${p}Msg" class="note" style="font-size:20px"></div><div id="${p}Bad" style="text-align:left"></div>
+ <details id="${p}All" class="hidden" style="text-align:left"><summary>Xem từng mục</summary><div id="${p}List"></div></details>`;
+$('fullSet').innerHTML=fullBox('fs');$('fullIntro').innerHTML=fullBox('fi');
+let fullTurn=0;
+function fullStop(){fullTurn++;for(const p of ['fs','fi'])if($(p+'Go').disabled){$(p+'Go').disabled=false;$(p+'Msg').textContent='Đã dừng kiểm tra.'}}
+const line=text=>{const d=document.createElement('div');d.textContent=text;return d};
+async function fullRun(p){const turn=++fullTurn,m=$(p+'Msg'),bad=$(p+'Bad'),all=$(p+'List');
+ $(p+'Go').disabled=true;bad.replaceChildren();all.replaceChildren();$(p+'All').classList.remove('hidden');
+ m.textContent='Đang gọi robot dậy…';await native_('wake',{minutes:10});let ok=0,done=0;
+ for(const [id,label] of tests){if(turn!==fullTurn)return;m.textContent=`⏳ ${done+1}/${tests.length}: ${label}…`;
+  const r=await native_('music',{path:'/admin/test',body:{name:id}});if(turn!==fullTurn)return;
+  if(!r.ok||!r.reply||!r.reply.ok){if(!done){m.textContent='Chưa liên lạc được với robot. Kiểm tra Wi-Fi rồi bấm lại.';$(p+'Go').disabled=false;return}}
+  const t=r.ok&&r.reply&&r.reply.ok?r.reply.test:{ok:false,detail:'chưa liên lạc được với robot'};done++;if(t.ok)ok++;
+  const text=(t.ok?'✅ ':'❌ ')+label+': '+t.detail;all.append(line(text));if(!t.ok)bad.append(line(text))}
+ m.textContent=ok===done?`✅ Tất cả ${done} mục đều đạt.`:`⚠️ ${ok}/${done} mục đạt. Mục chưa đạt:`;$(p+'Go').disabled=false}
+async function testAll(){let ok=0;$('testMsg').textContent='Đang thử…';for(const [id] of tests)if(await runTest(id))ok++;$('testMsg').textContent=ok+' / '+tests.length+' bài thử đạt.'}
+/* Bluetooth: find the robot and give it a Wi-Fi network before it is on any network (prefix bi: first run, bs: settings) */
+const btText={bluetooth_off:'Bluetooth của điện thoại đang tắt. Hãy bật rồi thử lại.',not_connected:'Chưa nối được với robot. Đưa điện thoại lại gần robot rồi thử lại.',bad_input:'Mã robot hoặc tên Wi-Fi chưa đúng.',timeout:'Robot không trả lời. Thử lại.',too_long:'Tên hoặc mật khẩu Wi-Fi quá dài.'};
+const btErr=r=>btText[r&&r.error]||'Không làm được qua Bluetooth. Thử lại, hoặc bỏ qua nếu robot đã nối Wi-Fi.';
+const btBox=p=>`<div id="${p}Cur" class="note">Bật Bluetooth của điện thoại và bật robot (chờ khoảng 1 phút), rồi bấm nút bên dưới. Có thể bỏ qua nếu robot đã nối Wi-Fi.</div>
+ <button class="b1 wide" onclick="btScan('${p}')">🔵 Tìm robot bằng Bluetooth</button>
+ <select id="${p}Dev" class="hidden" aria-label="Robot tìm thấy"></select>
+ <div id="${p}Join" class="hidden"><input id="${p}Pin" autocapitalize="characters" autocomplete="off" maxlength="8" placeholder="Mã ghi trên robot (5 ký tự)">
+  <button class="b2 wide" onclick="btJoin('${p}')">Nối với robot này</button></div>
+ <button id="${p}Change" class="wide hidden" onclick="btNets('${p}')">Đổi sang Wi-Fi khác</button>
+ <div id="${p}Net" class="hidden"><select id="${p}Nets" aria-label="Wi-Fi quanh robot" onchange="$('${p}Ssid').value=this.value"></select>
+  <input id="${p}Ssid" autocapitalize="off" autocomplete="off" placeholder="Tên Wi-Fi">
+  <input id="${p}Pw" type="password" autocomplete="off" placeholder="Mật khẩu Wi-Fi (có thể để trống)">
+  <label><input type="checkbox" onchange="$('${p}Pw').type=this.checked?'text':'password'">Hiện mật khẩu</label>
+  <button class="b2 wide" onclick="btConnect('${p}')">Nối robot vào Wi-Fi này</button></div><div id="${p}Msg" class="note"></div>`;
+$('btIntro').innerHTML=btBox('bi');$('btSet').innerHTML=btBox('bs');
+function btFill(sel,items,first){sel.replaceChildren(...[first,...items].map((n,i)=>{const o=document.createElement('option');o.textContent=n.label??n;o.value=i?(n.value??n):'';return o}))}
+async function btScan(p){const m=$(p+'Msg');m.textContent='Đang xin quyền Bluetooth…';
+ const g=await native_('blePerm');if(!g.ok){m.textContent='Cần cho phép Bluetooth để tìm robot. Bạn có thể bỏ qua bước này.';return}
+ m.textContent='Đang tìm robot quanh đây (khoảng 8 giây)…';const r=await native_('bleScan');
+ if(!r.ok){m.textContent=btErr(r);return}
+ if(!r.robots.length){m.textContent='Không thấy robot. Hãy bật robot, chờ 1 phút, đưa điện thoại lại gần rồi thử lại.';return}
+ btFill($(p+'Dev'),r.robots.map(x=>({label:cleanText(x.name,30)+' ('+(x.rssi>-60?'rất gần':x.rssi>-75?'gần':'xa')+')',value:x.address})),'— chọn robot —');
+ $(p+'Dev').classList.remove('hidden');$(p+'Join').classList.remove('hidden');if(r.robots.length===1)$(p+'Dev').selectedIndex=1;
+ m.textContent='Đã thấy robot. Nhập mã ghi trên robot (5 ký tự cuối của số seri).'}
+async function btJoin(p){const m=$(p+'Msg'),address=$(p+'Dev').value,pin=$(p+'Pin').value.trim();
+ if(!address){m.textContent='Hãy chọn robot.';return}
+ if(!/^[A-Za-z0-9]{4,8}$/.test(pin)){m.textContent='Mã gồm 4 đến 8 chữ và số, ghi trên robot.';return}
+ m.textContent='Đang nối với robot…';const r=await native_('bleJoin',{address,pin});$(p+'Pin').value='';
+ if(!r.ok){m.textContent=r.reply?(/Incorrect|attempts/i.test(r.reply)?'Mã chưa đúng, hoặc nhập sai nhiều lần. Chờ một chút rồi thử lại.':'Robot từ chối: '+cleanText(r.reply,80)):btErr(r);return}
+ m.textContent='Đã nối với robot. Đang hỏi Wi-Fi của robot…';
+ const st=await native_('bleStatus'),on=st.ok&&st.status&&st.status.mode==='wlan'&&st.status.connected?cleanText(st.status.connected,32):'';
+ if(on){$(p+'Net').classList.add('hidden');$(p+'Change').classList.remove('hidden');m.textContent='✅ Robot đã nối Wi-Fi “'+on+'”. Không cần nhập mật khẩu. Hãy để điện thoại cùng Wi-Fi này.';return}
+ btNets(p)}
+async function btNets(p){const m=$(p+'Msg');$(p+'Change').classList.add('hidden');m.textContent='Đang tìm Wi-Fi quanh robot…';const r=await native_('bleWifi');
+ if(!r.ok){m.textContent=btErr(r);return}
+ btFill($(p+'Nets'),r.networks.map(n=>cleanText(n,32)).filter(Boolean),'— chọn Wi-Fi —');$(p+'Net').classList.remove('hidden');
+ m.textContent=(r.status&&r.status.connected?'Robot đang nối Wi-Fi “'+cleanText(r.status.connected,32)+'”. ':'Robot chưa nối Wi-Fi nào. ')+'Chọn Wi-Fi nhà và nhập mật khẩu.'}
+async function btConnect(p){const m=$(p+'Msg'),ssid=cleanText($(p+'Ssid').value,32),pw=$(p+'Pw').value;
+ if(!ssid){m.textContent=wifiText.bad_ssid;return}
+ if(!cleanSecret(pw,0,63)||(pw&&pw.length<8)){m.textContent=wifiText.bad_password;return}
+ m.textContent='Đang gửi cho robot (mật khẩu được mã hoá)…';const r=await native_('bleConnect',{ssid,password:pw});$(p+'Pw').value='';
+ if(!r.ok){m.textContent=r.reply?'Robot không nhận: '+cleanText(r.reply,80):btErr(r);return}
+ m.textContent='Robot đang nối Wi-Fi “'+ssid+'”. Việc này mất khoảng 1 phút…';
+ for(let i=0;i<20;i++){await new Promise(f=>setTimeout(f,4000));const s=await native_('bleStatus');
+  if(s.ok&&s.status&&s.status.connected===ssid){m.textContent='✅ Robot đã nối Wi-Fi “'+ssid+'”. Hãy nối điện thoại vào cùng Wi-Fi này (nếu chưa), rồi bấm Tiếp theo.';native_('bleClose');return}
+  if(s.ok&&s.status&&s.status.error){m.textContent='Chưa nối được: '+cleanText(String(s.status.error),80)+'. Kiểm tra mật khẩu rồi thử lại.';return}}
+ m.textContent='Chưa thấy robot nối được. Kiểm tra mật khẩu rồi thử lại.'}
 /* first run: the robot introduces itself, one tap per sentence so nobody is rushed */
 const intro=[
  'Xin chào ông bà. Con là bạn đồng hành để bàn của ông bà.',
@@ -255,9 +476,14 @@ const intro=[
  'Nếu con nói nhỏ quá hoặc to quá, ông bà kéo thanh âm lượng ở màn hình chính.',
  'Xong rồi ạ. Con luôn sẵn sàng giúp ông bà.'];
 let introAt=-1,introBusy=false,introDone=false;
-function showIntro(){introAt=-1;introDone=false;$('introText').textContent='Chào mừng ông bà! Bấm nút dưới đây để nghe robot chào.';
- $('introNext').textContent='▶️ Bắt đầu';$('introMsg').textContent='';$('intro').classList.remove('hidden')}
-async function introStep(){if(introBusy)return;if(introAt===intro.length-1)return endIntro();
+function showIntro(){introAt=-3;$('fullIntro').classList.add('hidden');introDone=false;$('introText').textContent='Trước hết, hãy nối robot vào Wi-Fi nhà ông bà.';
+ $('btIntro').classList.remove('hidden');$('wifiIntro').classList.remove('hidden');wifiLoad('wi');
+ $('introNext').textContent='Tiếp theo ➡';$('introMsg').textContent='';$('intro').classList.remove('hidden')}
+async function introStep(){if(introBusy)return;
+ if(introAt===-3){introAt=-2;native_('bleClose');$('btIntro').classList.add('hidden');$('wifiIntro').classList.add('hidden');$('fullIntro').classList.remove('hidden');
+  $('introText').textContent='Bây giờ kiểm tra xem robot có hoạt động đầy đủ không.';return}
+ if(introAt===-2){introAt=-1;fullStop();$('fullIntro').classList.add('hidden');$('introText').textContent='Chào mừng ông bà! Bấm nút dưới đây để nghe robot chào.';$('introNext').textContent='▶️ Bắt đầu';return}
+ if(introAt===intro.length-1)return endIntro();
  introBusy=true;$('introNext').disabled=true;
  try{introAt++;$('introText').textContent=intro[introAt];
   $('introNext').textContent=introAt===intro.length-1?'✅ Xong':'Tiếp theo ➡';
@@ -266,7 +492,7 @@ async function introStep(){if(introBusy)return;if(introAt===intro.length-1)retur
   const r=await native_('say',{text:intro[introAt],wave:introAt===0});
   $('introMsg').textContent=r.robot?'':'Chưa nói được qua robot nên điện thoại đọc thay.'
  }finally{introBusy=false;$('introNext').disabled=false}}
-async function endIntro(){introDone=true;$('intro').classList.add('hidden');native_('quiet');S.onboarded=true;await native_('save',{data:{onboarded:true}})}
+async function endIntro(){introDone=true;fullStop();native_('bleClose');$('intro').classList.add('hidden');native_('quiet');S.onboarded=true;await native_('save',{data:{onboarded:true}})}
 load().then(()=>{refresh();volumeRefresh();if(!S.onboarded)showIntro()});setInterval(volumeRefresh,5000);tick();setInterval(tick,5000);setInterval(refresh,5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();refresh();volumeRefresh()}});
 checkShare();

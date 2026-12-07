@@ -85,8 +85,25 @@ when the music stops or pauses. This needs the voice loop and the music service 
   `robot/data/memory.json` (ignored by Git). **Both are sent to Google** at the start of each session. `MEMORY = False`
   turns it off. Show: `python3 robot/memory.py`; delete: `python3 robot/memory.py --erase`.
 - `actions.py`: the fixed list the model may call: remember, forget, play or stop music (real robot only), volume,
-  head direction, antenna wiggle, go to sleep. Asleep (motors off,
+  head direction, antenna wiggle, `wifi_info` (which Wi-Fi it is on and how strong), go to sleep. Asleep (motors off,
   by voice or from the phone), it does not speak first at set times or on seeing a face; the phone button still works. Phone reminders are not connected.
+
+## Wi-Fi and settings (in `music_service.py`, written 7 December 2026, **not yet tried on the real robot**)
+
+- `POST /wifi/status | /wifi/scan | /wifi/connect`: the phone's Wi-Fi screens. Connecting goes through the robot's own
+  daemon (`/api/wifi/*`, on localhost) so the password never appears in a URL on the network; it is not logged or sent back.
+  A wrong password makes the daemon fall back to its own hotspot `reachy-mini-ap`.
+- Weak connection: signal under 35 %, no route to Google, or a connection taking over 2 s. The phone shows a warning on its
+  front screen. If Gemini fails while the Wi-Fi is weak, the robot says `config.WEAK_NET` instead of the usual apology.
+- `POST /settings/get | /settings/set`: kept in `~/deskmate/settings.json`. `announce` (default on) switches the spoken title between songs.
+
+## Advanced menu (phone app: Settings, bottom button; hold 2 s to open)
+
+`music_service.py` answers `POST /admin/stats` (addresses, load, memory, disk, temperature, request counts), `/admin/test`
+(service, daemon, Wi-Fi, Internet, Gemini key present, voice loop, memory, motors, microphone, speaker, disk) and
+`/admin/password` (runs `passwd` in a terminal and answers it; needs the current password; 5 wrong tries lock it for
+10 minutes). Only the login password changes, not the user name. Text arriving from the phone is cleaned (`clean()`).
+The password travels over plain HTTP on the home network, like every phone request. Not yet tried on the real robot.
 
 ## Wake phrase
 
@@ -165,3 +182,11 @@ env_reachy/bin/python -I -m unittest discover -s testdata/python/robot
 
 Running the loop on the robot itself, installing the models there, app packaging and startup, and measuring false
 activations from TV or background talk.
+
+## Logs
+
+`voice.log` (with `--quiet`) and `music_service.out` in `~/deskmate` start each line with the date, time and time zone. `start.sh` sets `TZ=Asia/Ho_Chi_Minh`, which also decides when the robot speaks first and its quiet hours (the system journals stay on the robot's own zone). `start.sh` adds to them rather than overwriting. To read the system journals: `journalctl -u reachy-mini-daemon -b -o short-iso`.
+
+## Full self-test
+
+`selftest.py` really uses every part of the robot (29 checks: services, Wi-Fi, Bluetooth, Gemini, speech recognition, speaker, microphone, music, camera, movements, sleep and wake). Run it from the top of Settings in the app, from the second first-run step, or on the robot with `python3 ~/deskmate/selftest.py`. The robot moves and makes sounds. It needs a copy next to `music_service.py` (`~/deskmate/` and `~/deskmate/app/robot/`). Joining Wi-Fi, changing the password and updates are not tried.

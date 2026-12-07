@@ -3,6 +3,7 @@ WAKE_WORD = "xin chào"       # an activation phrase, not a name; said on its ow
 WAKE_ALLOW_COMMON = True     # the owner chose an everyday greeting: expect it to wake on greetings between people
 ASK = "Dạ, bác cần gì ạ?"      # said when the wake phrase cuts into music ("" = just listen)
 WAIT = "Bác chờ con một chút nhé."   # said before carrying out a command, except going to sleep ("" = say nothing)
+WEAK_NET = "Mạng Wi-Fi đang yếu nên con chưa trả lời được. Bác nhờ người nhà xem giúp mạng nhé."   # said instead of the apology when the Wi-Fi is weak
 SLEEP_AFTER_S = 0.0        # pause between the end of the goodnight and the head going down
 END_SILENCE_S = 0.8       # quiet needed before a request counts as finished (see listen_loop.py)
 # Other texts the recognizer produces when someone says the phrase. Empty until we have real recordings of

@@ -164,7 +164,7 @@ final class Core {
     private boolean newVoiceSleep() {
         String token = data().optString("musicToken").trim();
         if (token.isEmpty()) return false;
-        String host = data().optString("robotHost").trim().replaceFirst("^https?://", "").replaceAll("[:/].*$", "");
+        String host = Sanitize.host(data().optString("robotHost"));
         java.net.HttpURLConnection c = null;
         try {
             c = (java.net.HttpURLConnection) new java.net.URL("http://" + (host.isEmpty() ? "reachy-mini.local" : host)

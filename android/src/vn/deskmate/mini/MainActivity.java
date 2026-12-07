@@ -104,6 +104,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (bleClient != null) bleClient.close();
         pool.shutdown();
         web.destroy();
         super.onDestroy();
@@ -148,7 +149,7 @@ public class MainActivity extends Activity {
                 return obj("ok", true, "data", core.data());
             case "save": {
                 JSONObject d = core.data();
-                JSONObject in = a.getJSONObject("data");
+                JSONObject in = Sanitize.saved(a.getJSONObject("data"));
                 for (java.util.Iterator<String> k = in.keys(); k.hasNext(); ) {
                     String key = k.next();
                     if (!"log".equals(key)) d.put(key, in.get(key));
@@ -186,7 +187,7 @@ public class MainActivity extends Activity {
             case "sleep":
                 return obj("ok", core.sleepNow());
             case "say":
-                return obj("ok", true, "robot", core.say(a.getString("text"), a.optBoolean("wave"), false));
+                return obj("ok", true, "robot", core.say(Sanitize.text(a.getString("text"), 300), a.optBoolean("wave"), false));
             case "quiet":
                 core.voice.stop();
                 return obj("ok", true);
@@ -204,6 +205,34 @@ public class MainActivity extends Activity {
             }
             case "music":
                 return music(a.getString("path"), a.optJSONObject("body"));
+            case "blePerm":
+                return obj("ok", blePermission());
+            case "bleScan":
+                if (!ble().on()) return obj("ok", false, "error", "bluetooth_off");
+                return obj("ok", true, "robots", ble().scan(8000));
+            case "bleJoin": {
+                String address = Sanitize.bleAddress(a.optString("address")), pin = Sanitize.pin(a.optString("pin"));
+                if (address.isEmpty() || pin.isEmpty()) return obj("ok", false, "error", "bad_input");
+                ble().connect(address);
+                String r = ble().join(pin);
+                if (!r.startsWith("OK")) ble().close();
+                return obj("ok", r.startsWith("OK"), "reply", Sanitize.text(r, 120));
+            }
+            case "bleWifi": {
+                JSONObject st = ble().wifiStatus();
+                return obj("ok", true, "status", st, "networks", ble().wifiScan());
+            }
+            case "bleConnect": {
+                String ssid = Sanitize.text(a.optString("ssid"), 32), pw = a.optString("password");
+                if (ssid.isEmpty() || !Sanitize.secret(pw, 0, 63) || (!pw.isEmpty() && pw.length() < 8)) return obj("ok", false, "error", "bad_input");
+                String r = ble().wifiConnect(ssid, pw);
+                return obj("ok", r.startsWith("OK"), "reply", Sanitize.text(r, 120));
+            }
+            case "bleStatus":
+                return obj("ok", true, "status", ble().wifiStatus());
+            case "bleClose":
+                ble().close();
+                return obj("ok", true);
             case "voices": {
                 if (a.has("engine")) core.chooseVoice(a.getString("engine"), "");
                 JSONObject result = core.voice.choices(core.data().optString("ttsEngine"));
@@ -231,6 +260,8 @@ public class MainActivity extends Activity {
 
     /** Sends one request to the music service on the robot (port 8780) with the saved code. */
     private JSONObject music(String path, JSONObject body) throws Exception {
+        if (!Sanitize.musicPath(path)) return obj("ok", false, "error", "bad_path");
+        body = cleanBody(path, body);
         JSONObject r = musicOnce(path, body);
         // No code yet, or the robot has a new one: ask the robot for it (it only hands it out just after it starts).
         boolean refused = r.optJSONObject("reply") != null
@@ -239,9 +270,73 @@ public class MainActivity extends Activity {
         return r;
     }
 
+    private Ble bleClient;
+
+    private synchronized Ble ble() {
+        if (bleClient == null) bleClient = new Ble(this);
+        return bleClient;
+    }
+    private volatile java.util.concurrent.CountDownLatch permWait;
+    private volatile boolean permGranted;
+
+    /** Asks for the Bluetooth permission (once) and waits for the answer. */
+    private boolean blePermission() throws Exception {
+        String[] need = Build.VERSION.SDK_INT >= 31
+                ? new String[]{Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT}
+                : new String[]{Manifest.permission.ACCESS_FINE_LOCATION};
+        boolean all = true;
+        for (String p : need) all &= checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED;
+        if (all) return true;
+        permWait = new java.util.concurrent.CountDownLatch(1);
+        permGranted = false;
+        runOnUiThread(() -> requestPermissions(need, 7));
+        permWait.await(60, java.util.concurrent.TimeUnit.SECONDS);
+        return permGranted;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != 7) return;
+        boolean all = results.length > 0;
+        for (int r : results) all &= r == PackageManager.PERMISSION_GRANTED;
+        permGranted = all;
+        java.util.concurrent.CountDownLatch w = permWait;
+        if (w != null) w.countDown();
+    }
+
     private String robotHostName() {
-        String host = core.data().optString("robotHost").trim().replaceFirst("^https?://", "").replaceAll("[:/].*$", "");
+        String host = Sanitize.host(core.data().optString("robotHost"));
         return host.isEmpty() ? "reachy-mini.local" : host;
+    }
+
+    /** Text sent on to the robot, cleaned for the request it belongs to. Passwords are only checked, never changed. */
+    private static JSONObject cleanBody(String path, JSONObject body) throws Exception {
+        JSONObject b = body == null ? new JSONObject() : body;
+        JSONObject out = new JSONObject();
+        switch (path) {
+            case "/play":
+                out.put("query", Sanitize.text(b.optString("query"), 300)).put("source", b.optString("source", "radio"));
+                if (b.has("episode")) out.put("episode", Math.max(0, Math.min(50, b.optInt("episode"))));
+                return out;
+            case "/volume":
+                return out.put("level", Math.max(0, Math.min(100, b.optInt("level"))));
+            case "/memory/set":
+                return out.put("text", Sanitize.block(b.optString("text"), 3000));
+            case "/wifi/connect":
+                if (!Sanitize.secret(b.optString("password"), 0, 63)) throw new IllegalArgumentException("password");
+                return out.put("ssid", Sanitize.text(b.optString("ssid"), 32)).put("password", b.optString("password"));
+            case "/settings/set":
+                return out.put("announce", b.optBoolean("announce"));
+            case "/admin/test":
+                return out.put("name", Sanitize.text(b.optString("name"), 20));
+            case "/admin/password":
+                if (!Sanitize.secret(b.optString("current"), 1, 128) || !Sanitize.secret(b.optString("new"), 8, 64))
+                    throw new IllegalArgumentException("password");
+                return out.put("current", b.optString("current")).put("new", b.optString("new"));
+            default:
+                return out;
+        }
     }
 
     private synchronized boolean pair() {
