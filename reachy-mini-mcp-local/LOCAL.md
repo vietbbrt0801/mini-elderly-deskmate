@@ -8,7 +8,7 @@ services with the local Auden speech-to-text and Piper text-to-speech from the p
 ## What changed
 - `src/speech_worker.py` (new): local speech on this Mac with sherpa-onnx only, no PyTorch:
   Vietnamese Zipformer 30M recognizer (`../robot/models`, CC BY-NC-ND 4.0, Vietnamese only: English
-  speech comes out garbled) and Piper voices (Vietnamese vais1000, English lessac) from `../tts_models`.
+  speech comes out garbled) and the Piper voice (Vietnamese vais1000) from `../tts_models`.
 - `src/server.py`: `speak` and `listen` use the local worker when `REACHY_SPEECH=local` (the default
   when neither `XAI_API_KEY` nor `DEEPGRAM_API_KEY` is set); WAV playback uses the clip's real length.
 - Fixed two upstream bugs: `look()` sent `z` in millimetres as metres, and `rest("wake")` /

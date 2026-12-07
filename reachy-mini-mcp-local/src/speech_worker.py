@@ -25,7 +25,6 @@ ROOT = Path(os.environ.get("DESKMATE_ROOT", Path(__file__).resolve().parents[2])
 ASR = ROOT / "robot" / "models" / "sherpa-onnx-zipformer-vi-30M-int8-2026-02-09"
 VOICES = {
     "vi": ROOT / "tts_models" / "vi" / "vits-piper-vi_VN-vais1000-medium",
-    "en": ROOT / "tts_models" / "en" / "vits-piper-en_US-lessac-medium",
 }
 SPEED = 0.9
 # How loud the robot's voice is. Piper's output averages about -17 dBFS while talking, which is quiet on the robot's
@@ -44,7 +43,7 @@ VIET = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽ
 
 
 def guess_lang(text: str) -> str:
-    return "vi" if VIET.search(text) else "en"
+    return "vi"            # only the Vietnamese voice is installed
 
 
 def load_asr():

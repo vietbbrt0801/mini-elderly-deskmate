@@ -1,17 +1,10 @@
-env312/
 .venv/
-auden_src/
 __pycache__/
 *.pyc
 .env
 *.log
 
-# test data and models (large or personal; recreate with the scripts)
-audio/
-clips/
-audio_samples.db
 tts_models/
-calib_native.json
 
 # all tests and test data, kept locally only
 testdata/

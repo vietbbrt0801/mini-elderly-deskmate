@@ -1,3 +1,0 @@
-# Only for the test-data scripts (discover.py, fetch_audio.py, make_clips.py).
-yt-dlp
-imageio-ffmpeg
