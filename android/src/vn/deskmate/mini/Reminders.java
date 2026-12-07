@@ -135,6 +135,7 @@ final class Reminders {
             c.getSystemService(AlarmManager.class).cancel(intent(c, "repeat", key));
             setPending(core, key, -1);
             core.log("Không trả lời: " + textOf(key));
+            if (core.tellFamilyMissed(textOf(key))) core.log("Đã báo người nhà qua Telegram");
             return;
         }
         // Keep the robot awake long enough to be answered, even outside its awake hours.

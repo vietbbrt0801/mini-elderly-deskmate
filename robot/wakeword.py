@@ -42,6 +42,20 @@ def _close(a: str, b: str) -> bool:
     return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
 
 
+NOT_ALLOWED = ("tam biet", "dung lai", "thoi nhe", "hen gap lai")     # these end a conversation
+
+
+def usable_phrase(phrase: str) -> str:
+    """The owner's own activation phrase, tidied, or "" if it would not work: 2 to 4 syllables, letters only."""
+    parts = words(unicodedata.normalize("NFC", str(phrase)))
+    plain = [strip_marks(w) for w in parts]
+    if not 2 <= len(parts) <= 4 or len(" ".join(parts)) > 30 or not all(w.isalpha() for w in parts) or not all(plain):
+        return ""
+    if " ".join(plain) in NOT_ALLOWED:
+        return ""
+    return " ".join(parts).lower()
+
+
 @dataclass
 class Match:
     start: int       # index of the first matched word

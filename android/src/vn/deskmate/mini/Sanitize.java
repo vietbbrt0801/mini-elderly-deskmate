@@ -77,7 +77,8 @@ public final class Sanitize {
     private static final Set<String> MUSIC_PATHS = new HashSet<>(Arrays.asList(
             "/status", "/play", "/pause", "/resume", "/stop", "/volume", "/talk",
             "/memory/get", "/memory/set", "/memory/reset",
-            "/wifi/status", "/wifi/scan", "/wifi/connect", "/settings/get", "/settings/set",
+            "/wifi/status", "/wifi/scan", "/wifi/connect", "/settings/get", "/settings/set", "/prompt/get", "/prompt/set", "/hush", "/profile/ask",
+            "/telegram/get", "/telegram/token", "/telegram/code", "/telegram/remove", "/telegram/test",
             "/admin/stats", "/admin/test", "/admin/password"));
 
     /** Only requests the app itself makes may be sent on to the robot. */
@@ -94,6 +95,7 @@ public final class Sanitize {
         if (in.has("robotHost") && !host(in.optString("robotHost")).isEmpty()) out.put("robotHost", host(in.optString("robotHost")));
         for (String key : new String[]{"wakeTime", "sleepTime"})
             if (in.has(key) && !time(in.optString(key)).isEmpty()) out.put(key, time(in.optString(key)));
+        if (in.has("textSize")) out.put("textSize", Math.max(80, Math.min(180, in.optInt("textSize", 100))));
         if (in.has("stayAwakeMinutes")) out.put("stayAwakeMinutes", Math.max(5, Math.min(240, in.optInt("stayAwakeMinutes", 10))));
         for (String key : new String[]{"ttsEngine", "ttsVoice"})
             if (in.has(key)) out.put(key, text(in.optString(key), 120));

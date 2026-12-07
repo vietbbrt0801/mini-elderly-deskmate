@@ -21,6 +21,7 @@ import numpy as np
 URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 CHUNK_S = 0.1
 SILENT_S = 12          # no message at all for this long while an answer is due: give up on this session
+NO_WAIT = {"go_to_sleep", "set_timer", "cancel_timer", "list_timers", "alert_family", "send_to_family", "save_profile"}     # no "please wait" before these
 
 
 @dataclass
@@ -58,8 +59,11 @@ class GeminiLive:
         self._connect = connect or self._real_connect
         self._loop = None
         self._ws = None
+        self.override = None                    # override(): the owner's own instructions, or "" for the built-in ones
         self.on_audio = None                    # on_audio(pcm, rate): gets each piece of speech as it arrives
         self.on_command = None                  # on_command(): about to run an action and nothing has been said yet
+        self.action_delay_s = 0.0               # chosen in the app: a pause before carrying out a command
+        self.cancelled = threading.Event()      # someone cut in: stop collecting this reply
         self._lock = threading.Lock()          # one request at a time
         self._queue = self._pump = None        # the request being sent while the person is still speaking
 
@@ -88,7 +92,8 @@ class GeminiLive:
             "model": f"models/{self.model}",
             "generationConfig": {"responseModalities": ["AUDIO"],
                                  "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self.voice}}}},
-            "systemInstruction": {"parts": [{"text": self.system + ("\n\n" + extra if extra else "")}]},
+            "systemInstruction": {"parts": [{"text": ((self.override() if self.override else "") or self.system)
+                                             + ("\n\n" + extra if extra else "")}]},
             "realtimeInputConfig": {"automaticActivityDetection": {"disabled": True}},
             "inputAudioTranscription": {}, "outputAudioTranscription": {}}}
         if "2.5" in self.model:              # no silent "thinking" before speaking: about half a second sooner
@@ -114,21 +119,26 @@ class GeminiLive:
         reply, heard, said, rate = bytearray(), [], [], 24000
         called = repeat = waited = False        # repeat: it already said it, then acted; what follows says it again
         while True:
+            if self.cancelled.is_set():       # the rest is not wanted; the next request opens a fresh session
+                await self._close()
+                return Reply(bytes(reply), rate, "".join(heard).strip(), "".join(said).strip())
             m = _decode(await asyncio.wait_for(self._ws.recv(), SILENT_S))
             if "error" in m:
                 raise RuntimeError(f"Gemini error: {m['error']}")
             if "toolCall" in m:
                 answers = []
                 names = [c.get("name") for c in m["toolCall"].get("functionCalls", [])]
-                if self.on_command and not reply and not waited and any(n != "go_to_sleep" for n in names):
+                if self.on_command and not waited and any(n not in NO_WAIT for n in names):     # also when it has spoken already
                     waited = True
                     self.on_command()           # before the action: some take seconds
+                if self.action_delay_s and any(n not in NO_WAIT for n in names):
+                    await asyncio.sleep(self.action_delay_s)
                 for c in m["toolCall"].get("functionCalls", []):
                     result = (await asyncio.to_thread(self.on_tool, c.get("name"), c.get("args") or {})
                               if self.on_tool else "not available")
                     answers.append({"id": c.get("id"), "name": c.get("name"), "response": {"result": result}})
                 await self._ws.send(json.dumps({"toolResponse": {"functionResponses": answers}}))
-                failed = any(str(a["response"]["result"]).startswith("Không") for a in answers)
+                failed = any(str(a["response"]["result"]).startswith(("Không", "CHƯA")) for a in answers)
                 repeat = bool(reply) and not failed          # a failure is news: let it be said
                 called = True
                 continue

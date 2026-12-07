@@ -190,3 +190,33 @@ activations from TV or background talk.
 ## Full self-test
 
 `selftest.py` really uses every part of the robot (29 checks: services, Wi-Fi, Bluetooth, Gemini, speech recognition, speaker, microphone, music, camera, movements, sleep and wake). Run it from the top of Settings in the app, from the second first-run step, or on the robot with `python3 ~/deskmate/selftest.py`. The robot moves and makes sounds. It needs a copy next to `music_service.py` (`~/deskmate/` and `~/deskmate/app/robot/`). Joining Wi-Fi, changing the password and updates are not tried.
+
+## Timers, sleeping, instructions
+
+- "Sau 2 phút mở nhạc" / "9 giờ tắt nhạc" / "nửa tiếng nữa nhắc bác tắt bếp": `set_timer` (see `timers.py`). A due timer waits until no conversation is on. Timers are lost when the voice loop restarts.
+- Told to sleep while music or radio plays, the robot first asks whether to keep it playing. No answer: it sleeps and the audio carries on.
+- The AI's instructions can be read and changed in the app (Settings > Nâng cao). The built-in text is written to `~/deskmate/prompt_default.txt` at start; a changed one is `~/deskmate/prompt_custom.txt` and applies from the next conversation.
+
+## The activation phrase
+
+"xin chào" unless changed in the app (Settings > Câu gọi robot): 2 to 4 Vietnamese syllables, said on their own. It is kept in `~/deskmate/settings.json` and the voice loop picks it up within a few seconds. `wakeword.py` must also be copied next to `music_service.py`.
+
+In the app's first run, the step before the spoken introduction shows the phrase (changeable there), asks the person to call the robot, and says when the robot has heard it (`/woke`); leaving the step ends that conversation (`/hush`).
+
+## Waking by an antenna
+
+While asleep, pushing an antenna more than 25 degrees (`config.ANTENNA_DEAD_ZONE_DEG`) wakes the robot at once, as the wake phrase does. Smaller movements are ignored, and watching starts 4 s after it falls asleep. Switch: app, Settings > "Gạt ăng-ten để đánh thức".
+
+## Family Telegram bot, name and age
+
+- Set up in the app (Settings, or the first run): make a bot with @BotFather, paste its token, press "Thêm người nhà", and the family member sends the bot the 6-digit number followed by who they are (for example `con trai Minh`). Only people who joined that way are heard.
+- A family message is read to the person, who may answer ("send_to_family"). It waits during a conversation and in the quiet hours. No tool can run while it is being read.
+- Alerts: the person asks for help or says they fell or are in pain (`alert_family`, only during a conversation), and a medicine reminder nobody answered (sent by the phone, which must be on the home Wi-Fi).
+- Messages go through Telegram's servers. The token is in `~/deskmate/telegram.json` (mode 600).
+- The first-run talking part starts by asking name and age; both are told to the model.
+- `telegram.py` must be copied next to `music_service.py` as well.
+
+## Waits the owner can change
+
+The app's advanced menu changes seven waits (`DELAYS` in `music_service.py`): quiet before a request counts as finished, how long it listens after an answer, a pause before carrying out a command, a pause before going to sleep, how long asleep before the antennas are watched, and the two face-greeting waits. They are kept on the robot and apply within a few seconds.
+\n\n## Cutting in\n\nWhile a live reply plays, saying the wake phrase or simply talking (for `interrupt` seconds without a gap) stops it. Each has a switch in the app. Talking over it can also be set off by what the echo canceller lets through of the robot's own voice, or by a TV: switch it off or raise the seconds if it stops by itself. Short fixed lines (hello, goodbye, reminders) cannot be cut.\n

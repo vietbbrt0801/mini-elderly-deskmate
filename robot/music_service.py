@@ -44,6 +44,8 @@ import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import selftest
+from telegram import Bot, Family, tidy
+from wakeword import usable_phrase
 
 HOME = os.path.expanduser("~/deskmate")
 TOKEN_FILE = os.path.join(HOME, "music_token")
@@ -374,18 +376,100 @@ def daemon_call(method, path, params=None, timeout=15):
     return json.loads(urllib.request.urlopen(req, timeout=timeout).read() or b"null")
 
 
+class DevPrompt:
+    """The AI's instructions (the "developer prompt"). The voice loop writes the built-in text; the advanced menu of the app
+    may save its own in place of it, used from the next conversation."""
+    LIMIT = 4000
+
+    def __init__(self, folder=HOME):
+        self.built_in = os.path.join(folder, "prompt_default.txt")
+        self.own = os.path.join(folder, "prompt_custom.txt")
+
+    @staticmethod
+    def _read(path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+
+    @staticmethod
+    def _write(path, text):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def publish(self, text):
+        self._write(self.built_in, text)
+
+    def custom(self):
+        return self._read(self.own)
+
+    def get(self):
+        own = self.custom()
+        return {"text": own or self._read(self.built_in), "custom": bool(own)}
+
+    def set(self, text):
+        """"" or the built-in text itself means: use the built-in one."""
+        text = clean(text, self.LIMIT, lines=True)
+        if text and text != self._read(self.built_in):
+            self._write(self.own, text)
+        elif os.path.exists(self.own):
+            os.remove(self.own)
+        return self.get()
+
+
+# Waits the owner can change in the app (advanced menu): name -> (default, smallest, largest)
+DELAYS = {"end_silence": (0.8, 0.4, 3.0),       # s of quiet before the person counts as finished
+          "follow_up": (8.0, 3.0, 60.0),        # s it keeps listening after an answer
+          "interrupt": (0.8, 0.3, 3.0),         # s of speech that stops the robot while it is talking
+          "action": (0.0, 0.0, 10.0),           # s between "please wait" and doing what was asked
+          "sleep": (0.0, 0.0, 30.0),            # s between the goodnight and the head going down
+          "antenna_settle": (4.0, 1.0, 30.0),   # s asleep before a moved antenna counts
+          "face_away": (5.0, 1.0, 120.0),       # minutes without a face before "someone came back"
+          "face_gap": (60.0, 5.0, 480.0)}       # minutes without talk before greeting a face
+
+
 class Settings:
     """Choices made in the phone app, kept on the robot."""
-    DEFAULTS = {"announce": True}
+    DEFAULTS = {"announce": True, "wake": "xin chào",     # wake: the phrase that starts a conversation
+                "antenna_wake": True,                      # moving an antenna wakes a sleeping robot
+                "interrupt_wake": True, "interrupt_voice": True,    # cutting in while it talks
+                "name": "", "age": 0,                      # who the robot talks with ("" and 0: not told)
+                "delays": {k: v[0] for k, v in DELAYS.items()}}
 
     def __init__(self, path=os.path.join(HOME, "settings.json")):
         self.path, self.lock = path, threading.Lock()
         self.data = dict(self.DEFAULTS)
         try:
             saved = json.load(open(path))
-            self.data.update({k: bool(saved[k]) for k in self.DEFAULTS if k in saved})
+            self.data.update(self._valid(saved))
         except (OSError, ValueError):
             pass
+
+    def _valid(self, values):
+        out = {}
+        for key in ("announce", "antenna_wake", "interrupt_wake", "interrupt_voice"):
+            if key in values:
+                out[key] = bool(values[key])
+        if "name" in values:
+            out["name"] = tidy(values["name"], 40)
+        if "age" in values:
+            try:
+                age = int(values["age"] or 0)
+                out["age"] = age if 0 <= age <= 120 else 0
+            except (TypeError, ValueError):
+                pass
+        if "wake" in values and usable_phrase(values["wake"]):
+            out["wake"] = usable_phrase(values["wake"])
+        if isinstance(values.get("delays"), dict):
+            delays = dict(self.data["delays"])            # only the ones sent change
+            for key, (_, low, high) in DELAYS.items():
+                value = values["delays"].get(key)
+                if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value:
+                    delays[key] = float(min(high, max(low, value)))
+            out["delays"] = delays
+        return out
 
     def get(self):
         with self.lock:
@@ -393,7 +477,7 @@ class Settings:
 
     def set(self, values):
         with self.lock:
-            self.data.update({k: bool(v) for k, v in values.items() if k in self.DEFAULTS})
+            self.data.update(self._valid(values))
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             tmp = self.path + ".tmp"
             with open(tmp, "w") as f:
@@ -674,12 +758,15 @@ def robot_memory():
 
 
 def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay=None, memory=None, wifi=None,
-                 settings=None, daemon=daemon_call, probe=None, passwd=None):
+                 settings=None, daemon=daemon_call, probe=None, passwd=None, devprompt=None, family=None):
+    devprompt = devprompt or DevPrompt()
+    family = family or Family(Bot(os.path.join(HOME, "telegram.json")))
     # Pairing: for a short time after the service starts, ONE phone may ask for the code, so nobody has to type it.
     pairing = {"until": time.monotonic() + pair_seconds, "lock": threading.Lock()}
 
     # The phone's "talk to me" button. The voice loop runs elsewhere and collects the tap by asking.
     talk = {"asked": None, "listener": None, "lock": threading.Lock()}
+    heard = {"woke": None, "hush": False}   # when the wake phrase was last heard; "end that conversation" from the app
 
     if autoplay is None:
         autoplay = Autoplay(player)
@@ -864,6 +951,12 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
                     talk["asked"] = None
                 gap = autoplay.waiting()
                 return self._send(200, {"ok": True, "pending": pending, "announce": autoplay.announcement(),
+                                        "wake": settings.get()["wake"], "hush": heard.pop("hush", False),
+                                        "family": family.waiting(), "ask_profile": heard.pop("profile", False),
+                                        "antenna_wake": settings.get()["antenna_wake"],
+                                        "delays": settings.get()["delays"],
+                                        "interrupt_wake": settings.get()["interrupt_wake"],
+                                        "interrupt_voice": settings.get()["interrupt_voice"],
                                         "playing": media_playing() or bool(gap and not gap[1])})
             if self.path == "/status":
                 return self._send(200, {"ok": True, "status": status()})
@@ -880,7 +973,7 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
                 return self._send(401, {"ok": False, "message": "Wrong or missing code."})
             try:
                 n = int(self.headers.get("Content-Length") or 0)
-                body = json.loads(self.rfile.read(min(n, 10000)) or b"{}")
+                body = json.loads(self.rfile.read(min(n, 20000)) or b"{}")
             except (ValueError, OSError):
                 return self._send(400, {"ok": False, "message": "That request was not understood."})
             if self.path in ("/memory/get", "/memory/set", "/memory/reset"):
@@ -891,8 +984,48 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
                     if not memory.set_text(new):
                         return self._send(200, {"ok": False, "message": "number"})
                 return self._send(200, {"ok": True, "text": memory.text()})
+            if self.path in ("/prompt/get", "/prompt/set"):
+                text = body.get("text", "")
+                return self._send(200, {"ok": True, **(devprompt.set(text if isinstance(text, str) else "")
+                                                        if self.path.endswith("set") else devprompt.get())})
             if self.path in ("/settings/get", "/settings/set"):
-                return self._send(200, {"ok": True, "settings": settings.set(body) if self.path.endswith("set") else settings.get()})
+                ago = None if heard["woke"] is None else round(time.monotonic() - heard["woke"], 1)
+                if self.path.endswith("set") and "wake" in body and not usable_phrase(body["wake"]):
+                    return self._send(200, {"ok": False, "message": "wake", "settings": settings.get()})
+                return self._send(200, {"ok": True, "woke_s": ago,
+                                        "settings": settings.set(body) if self.path.endswith("set") else settings.get()})
+            if self.path.startswith("/telegram/"):
+                what, bot = self.path.rsplit("/", 1)[1], family.bot
+                if what == "token" and not bot.set_token(body.get("token", "")):
+                    return self._send(200, {"ok": False, "message": "bad_token", **bot.public()})
+                if what == "code":
+                    bot.new_code()
+                if what == "remove":
+                    bot.remove(body.get("id"))
+                if what == "test" and not bot.send("Robot Deskmate: tin nhắn thử."):
+                    return self._send(200, {"ok": False, "message": "not_sent", **bot.public()})
+                return self._send(200, {"ok": True, **bot.public()})
+            if self.path.startswith("/family/"):
+                what, text = self.path.rsplit("/", 1)[1], tidy(body.get("text"), 600)
+                if what == "heard":
+                    family.heard(body.get("id"))
+                    return self._send(200, {"ok": True})
+                now = time.strftime("%H:%M")
+                sent = (family.reply(text) if what == "reply" else
+                        family.bot.send(f"CẦN GIÚP lúc {now}: {text}") if what == "help" else
+                        family.bot.send(f"Chưa xác nhận lời nhắc lúc {now}: {text}") if what == "missed" else 0)
+                return self._send(200, {"ok": bool(sent), "sent": sent})
+            if self.path == "/profile/ask":          # first run: the app asks the robot to ask for name and age
+                if talk["listener"] is None or time.monotonic() - talk["listener"] > 15:
+                    return self._send(200, {"ok": False, "message": "The voice loop is not running."})
+                heard["profile"] = True
+                return self._send(200, {"ok": True})
+            if self.path in ("/woke", "/hush"):          # the voice loop heard the phrase / the app ends that conversation
+                if self.path == "/woke":
+                    heard["woke"] = time.monotonic()
+                else:
+                    heard["hush"] = True
+                return self._send(200, {"ok": True})
             if self.path.startswith("/admin/"):
                 return self._send(200, self._admin(body))
             if self.path.startswith("/wifi/"):
@@ -980,7 +1113,9 @@ def main():
     token = load_token()
     player = Player(silent=a.silent)
     autoplay = Autoplay(player).run()
-    srv = ThreadingHTTPServer(("0.0.0.0", a.port), make_handler(player, token, autoplay=autoplay))
+    family = Family(Bot(os.path.join(HOME, "telegram.json")))
+    family.run()
+    srv = ThreadingHTTPServer(("0.0.0.0", a.port), make_handler(player, token, autoplay=autoplay, family=family))
     print(f"deskmate music service on port {a.port}" + (" (silent)" if a.silent else "") + f"; code in {TOKEN_FILE}", flush=True)
     try:
         srv.serve_forever()

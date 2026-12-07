@@ -63,3 +63,5 @@ Until the robot can hear answers, "Đã làm rồi" / "Chưa" on a reminder are 
 ## Saving settings
 
 There are no save buttons. A switch or time is saved the moment it changes; typed text is saved after a short pause or on leaving the screen (the robot address when the field is left). Deleting a reminder takes two taps. Wi-Fi connect and the SSH password change are actions and keep their own buttons.
+
+When the robot cannot be found, the home screen is covered by one screen with the Bluetooth and Wi-Fi setup. It closes by itself when the robot is back, or with its button.

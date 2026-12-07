@@ -8,6 +8,7 @@ Set times and faces are silent during config.QUIET_HOURS; the button is not, sin
 Nothing here saves pictures: the robot's own face tracking only reports whether a face is there.
 """
 import json
+import math
 import threading
 import time
 import urllib.request
@@ -55,7 +56,9 @@ class Triggers:
         if asleep and hasattr(self.face, "rest"):
             self.face.rest()
         playing = bool(self.still) and not asleep and bool(self._try("media", self.media))
-        if self.still:
+        if asleep and self.still:
+            self.still.on = False          # asleep or going down: touch nothing, or the head is pulled off its resting place
+        elif self.still:
             self._try("stillness", lambda: self.still.update(playing))
         if playing and hasattr(self.face, "rest"):
             self.face.rest()
@@ -115,6 +118,16 @@ def _call(url, body=None, headers=None, method=None):
     return json.loads(urllib.request.urlopen(req, timeout=4).read() or "null")
 
 
+def moving(call, api) -> bool:
+    """A recorded or planned move (going to sleep, waking, turning) is under way. Face following switched on now would
+    take the head over and it would not end up where the move was taking it."""
+    try:
+        r = call(api + "/move/running")
+    except Exception:
+        return False
+    return isinstance(r, list) and bool(r)
+
+
 class FaceWatch:
     """The daemon's own face tracking. With weight 0 it only looks; with more the head follows the face."""
 
@@ -123,6 +136,8 @@ class FaceWatch:
         self._on_at = None
 
     def on(self):
+        if moving(self.call, self.api):
+            return                                  # at the next look
         self.call(self.api + "/media/tracking/enable", {"weight": self.weight}, method="POST")
         self._on_at = self.clock()
 
@@ -131,7 +146,7 @@ class FaceWatch:
             self.on()
         if self.call(self.api + "/media/tracking/face")["face_target"].get("detected"):
             return True
-        if self.clock() - self._on_at >= self.again_s:     # in case something else switched it off
+        if self._on_at is not None and self.clock() - self._on_at >= self.again_s:     # in case something else switched it off
             self.on()
         return False
 
@@ -155,6 +170,8 @@ class Stillness:
         self.on = False
 
     def update(self, playing: bool):
+        if moving(self.call, self.api):
+            return
         if playing:
             # asked every time: something else (a spoken head movement) may have switched following back on
             self.call(self.api + "/media/tracking/disable", method="POST")
@@ -167,6 +184,59 @@ class Stillness:
                 self.call(self.api + "/media/tracking/enable", {"weight": self.follow_weight}, method="POST")
 
 
+class AntennaWake:
+    """A sleeping robot's antennas are loose. Pushing one further than the dead zone wakes the robot at once, as the wake
+    phrase would. Awake, the motors hold the antennas and nothing is watched."""
+
+    def __init__(self, api: str, wake, asleep, busy, call=_call, clock=time.monotonic, log=print,
+                 zone_deg=config.ANTENNA_DEAD_ZONE_DEG, settle_s=config.ANTENNA_SETTLE_S):
+        self.api, self.wake, self.asleep, self.busy = api, wake, asleep, busy
+        self.call, self.clock, self.log = call, clock, log
+        self.zone, self.settle_s = math.radians(zone_deg), settle_s
+        self.enabled = True                    # the switch in the app
+        self._reset()
+
+    def _reset(self):
+        self._since, self._rest = None, None
+
+    def tick(self) -> bool:
+        if not self.enabled or self.busy() or not self.asleep():
+            self._reset()
+            return False
+        now = self.clock()
+        if self._since is None:
+            self._since = now
+        if now - self._since < self.settle_s:
+            return False
+        at = self.call(self.api + "/state/present_antenna_joint_positions")
+        if self._rest is None:
+            self._rest = list(at)
+            return False
+        # the sleeping antennas point almost straight down, near where the angle jumps from 180 to -180
+        moved = max(abs(math.atan2(math.sin(a - r), math.cos(a - r))) for a, r in zip(at, self._rest))
+        if moved <= self.zone:
+            return False
+        self._reset()
+        self.wake()
+        return True
+
+    def run(self, every: float = 0.1):
+        stop = threading.Event()
+
+        def work():
+            failed = False
+            while not stop.wait(every):
+                try:
+                    self.tick()
+                    failed = False
+                except Exception as e:
+                    if not failed:
+                        self.log(f"[triggers] antenna check is not working: {type(e).__name__}")
+                    failed = True
+        threading.Thread(target=work, daemon=True).start()
+        return stop
+
+
 class Button:
     """Asks the music service on the robot whether the phone's button was tapped. The question also tells the
     service that the loop is running, so the app can say so."""
@@ -175,9 +245,25 @@ class Button:
         self.url, self.token, self.call = f"http://{host}:8780/talk/pending", token, call
         self.playing = False                   # the same question also reports whether music is playing
         self.announce = ""                     # and the title of a next song waiting to be announced
+        self.on_wake_phrase = self.on_hush = self.on_antenna_wake = self.on_delays = self.on_interrupt = None
+        self.on_family = self.on_ask_profile = None
 
     def __call__(self) -> bool:
         r = self.call(self.url, headers={"X-Token": self.token})
         self.playing = bool(r.get("playing"))
         self.announce = r.get("announce") or ""
+        if r.get("wake") and self.on_wake_phrase:
+            self.on_wake_phrase(r["wake"])     # the phrase chosen in the app: takes effect at once
+        if "antenna_wake" in r and self.on_antenna_wake:
+            self.on_antenna_wake(bool(r["antenna_wake"]))
+        if "interrupt_wake" in r and self.on_interrupt:
+            self.on_interrupt(bool(r["interrupt_wake"]), bool(r.get("interrupt_voice")))
+        if r.get("delays") and self.on_delays:
+            self.on_delays(r["delays"])
+        if r.get("family") and self.on_family:
+            self.on_family(r["family"])
+        if r.get("ask_profile") and self.on_ask_profile:
+            self.on_ask_profile()
+        if r.get("hush") and self.on_hush:
+            self.on_hush()
         return bool(r.get("pending"))

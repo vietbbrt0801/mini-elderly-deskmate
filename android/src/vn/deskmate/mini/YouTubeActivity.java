@@ -26,7 +26,7 @@ public class YouTubeActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         Button back = new Button(this);
-        back.setText("⬅ Quay lại");
+        back.setText("Quay lại");
         back.setTextSize(22);
         back.setAllCaps(false);
         back.setOnClickListener(v -> finish());

@@ -35,3 +35,7 @@ FACE_FOLLOW = True                 # the head follows the face while the loop ru
 FACE_GREET = True                  # CAMERA ON WHILE WAITING: greet someone the camera sees (position only, nothing saved)
 FACE_AWAY_S = 300                  # "someone came back" means no face for this long before
 FACE_GAP_S = 3600                  # and no conversation for this long
+
+# Waking a sleeping robot by moving an antenna by hand (can be switched off in the app)
+ANTENNA_DEAD_ZONE_DEG = 25         # smaller movements are ignored: a bump of the table, a brush, the antenna settling
+ANTENNA_SETTLE_S = 4.0             # after it falls asleep, wait this long before watching

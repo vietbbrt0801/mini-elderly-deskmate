@@ -100,7 +100,7 @@ class Brain:
                 else "tối" if now.tm_hour < 22 else "khuya")
         return part, (f"Bây giờ là {now.tm_hour} giờ {now.tm_min:02d}, buổi {part}. Hãy chủ động bắt chuyện với người cao tuổi: "
                       f"chào ngắn gọn đúng buổi {part} (không chào theo buổi khác) và hỏi MỘT câu nhẹ nhàng (ví dụ về bữa ăn, giấc ngủ, hay hôm nay họ làm gì). "
-                      "Chỉ một đến hai câu ngắn.\nBạn nói:")
+                      "Chỉ một đến hai câu ngắn. Câu cuối cùng BẮT BUỘC phải là một câu hỏi, không được chỉ chào rồi dừng.\nBạn nói:")
 
     def opener(self, now=None) -> str:
         """A short friendly line for the robot to start a conversation with. Falls back to a fixed greeting."""

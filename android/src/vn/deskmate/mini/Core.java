@@ -160,6 +160,33 @@ final class Core {
         return wakeNow();
     }
 
+    /** Asks the robot to tell the family (Telegram) that a reminder got no answer. False if it could not. */
+    boolean tellFamilyMissed(String text) {
+        String token = data().optString("musicToken").trim();
+        String host = Sanitize.host(data().optString("robotHost"));
+        if (token.isEmpty() || host.isEmpty()) return false;
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL("http://" + host + ":8780/family/missed").openConnection();
+            c.setConnectTimeout(4000);
+            c.setReadTimeout(30000);
+            c.setRequestMethod("POST");
+            c.setRequestProperty("X-Token", token);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setDoOutput(true);
+            try (java.io.OutputStream o = c.getOutputStream()) {
+                o.write(new JSONObject().put("text", Sanitize.text(text, 200)).toString().getBytes("UTF-8"));
+            }
+            try (java.util.Scanner in = new java.util.Scanner(c.getInputStream(), "UTF-8")) {
+                return new JSONObject(in.useDelimiter("\\A").next()).optBoolean("ok");
+            }
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     /** True once for each time the robot was told by voice to sleep (the music service on the robot records it). */
     private boolean newVoiceSleep() {
         String token = data().optString("musicToken").trim();

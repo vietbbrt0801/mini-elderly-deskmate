@@ -26,6 +26,7 @@ import java.util.concurrent.Executors;
 /** The screen: a local web page, plus the bridge that lets it use the robot, voice and phone. */
 public class MainActivity extends Activity {
     private WebView web;
+    private volatile int baseTextZoom = 100;
     private Core core;
     private final ExecutorService pool = Executors.newFixedThreadPool(4);
 
@@ -75,6 +76,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         web = new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
+        baseTextZoom = web.getSettings().getTextZoom();       // what the phone's own font size gives
         web.getSettings().setAllowFileAccess(false);
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -188,6 +190,11 @@ public class MainActivity extends Activity {
                 return obj("ok", core.sleepNow());
             case "say":
                 return obj("ok", true, "robot", core.say(Sanitize.text(a.getString("text"), 300), a.optBoolean("wave"), false));
+            case "textSize": {
+                int zoom = baseTextZoom * Math.max(80, Math.min(180, a.optInt("percent", 100))) / 100;
+                runOnUiThread(() -> web.getSettings().setTextZoom(zoom));
+                return obj("ok", true);
+            }
             case "quiet":
                 core.voice.stop();
                 return obj("ok", true);
@@ -323,11 +330,33 @@ public class MainActivity extends Activity {
                 return out.put("level", Math.max(0, Math.min(100, b.optInt("level"))));
             case "/memory/set":
                 return out.put("text", Sanitize.block(b.optString("text"), 3000));
+            case "/telegram/token":                 // the bot's secret: passed on to the robot, never kept or logged here
+                if (!Sanitize.secret(b.optString("token"), 0, 100)) throw new IllegalArgumentException("token");
+                return out.put("token", b.optString("token").trim());
+            case "/telegram/remove":
+                return out.put("id", b.optLong("id"));
+            case "/prompt/set":
+                return out.put("text", Sanitize.block(b.optString("text"), 4000));
             case "/wifi/connect":
                 if (!Sanitize.secret(b.optString("password"), 0, 63)) throw new IllegalArgumentException("password");
                 return out.put("ssid", Sanitize.text(b.optString("ssid"), 32)).put("password", b.optString("password"));
             case "/settings/set":
-                return out.put("announce", b.optBoolean("announce"));
+                if (b.has("announce")) out.put("announce", b.optBoolean("announce"));
+                if (b.has("wake")) out.put("wake", Sanitize.text(b.optString("wake"), 30));
+                if (b.has("antenna_wake")) out.put("antenna_wake", b.optBoolean("antenna_wake"));
+                for (String k : new String[]{"interrupt_wake", "interrupt_voice"}) if (b.has(k)) out.put(k, b.optBoolean(k));
+                if (b.has("name")) out.put("name", Sanitize.text(b.optString("name"), 40));
+                if (b.has("age")) out.put("age", Math.max(0, Math.min(120, b.optInt("age"))));
+                JSONObject delays = b.optJSONObject("delays");     // numbers only; the robot keeps each in its range
+                if (delays != null) {
+                    JSONObject d = new JSONObject();
+                    for (String k : new String[]{"end_silence", "follow_up", "interrupt", "action", "sleep", "antenna_settle", "face_away", "face_gap"}) {
+                        double v = delays.optDouble(k);
+                        if (!Double.isNaN(v) && !Double.isInfinite(v)) d.put(k, v);
+                    }
+                    out.put("delays", d);
+                }
+                return out;
             case "/admin/test":
                 return out.put("name", Sanitize.text(b.optString("name"), 20));
             case "/admin/password":

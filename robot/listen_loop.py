@@ -22,6 +22,8 @@ END_SILENCE_S = 0.8         # wait this long (1.5 was kinder to slow speakers) b
 MAX_WAKE_S = 6.0            # wake phrases are short; ignore long speech while idle
 MAX_REQUEST_S = 30.0
 FOLLOW_UP_S = 8.0           # after an answer, listen this long for a follow-up without the wake word
+INTERRUPT_S = 0.8           # speech this long, without a gap, stops the robot while it is talking
+INTERRUPT_GRACE_S = 0.8     # ignored at the start of a reply, while the echo canceller settles
 
 
 @dataclass
@@ -43,6 +45,11 @@ class ListenLoop:
         self._active_quiet = 0.0
         self._in_speech = False
         self._ignoring = False         # skipping the rest of a long stretch of speech
+        self.end_silence_s, self.follow_up_s = END_SILENCE_S, FOLLOW_UP_S    # the app can change both
+        self.interrupt_wake = self.interrupt_voice = True     # switches in the app
+        self.interrupt_s = INTERRUPT_S
+        self._cut = self._held = None  # while a reply plays: who to tell; after it was cut: what is being said
+        self._deaf_s = 0.0
         self.on_audio = None           # given each piece of a request while it is being spoken
         self.paused = False            # set while the robot itself is speaking, so it cannot wake itself
 
@@ -65,6 +72,59 @@ class ListenLoop:
         if on:
             self._reset_segment()
 
+    # ---- cutting in while the robot talks ----
+    def listen_for_interrupt(self, cut: Callable[[str], None]):
+        """The robot starts to talk: call cut("wake") or cut("voice") if someone cuts in."""
+        if not (self.interrupt_wake or self.interrupt_voice):
+            return
+        self._reset_segment()
+        self._held, self._deaf_s = None, INTERRUPT_GRACE_S
+        self._cut = cut
+
+    def stop_listening_for_interrupt(self):
+        self._cut = None
+
+    def _while_talking(self, frame: np.ndarray):
+        if self._held is not None:                       # cut in by voice: keep what they are saying
+            if len(self._held) * FRAME_S < MAX_REQUEST_S:
+                self._held.append(frame)
+            return
+        if self._cut is None:
+            return
+        if self._deaf_s > 0:
+            self._deaf_s -= FRAME_S
+            return
+        speech = self.is_speech(frame)
+        if not speech and not self._buf:
+            return
+        self._buf.append(frame)
+        self._speech_run = self._speech_run + 1 if speech else 0
+        self._silence = 0.0 if speech else self._silence + FRAME_S
+        if self.interrupt_voice and self._speech_run * FRAME_S >= self.interrupt_s:
+            self._held, self._buf = self._buf, []
+            self._fire("voice")
+        elif self._silence >= WAKE_SILENCE_S or len(self._buf) * FRAME_S >= MAX_WAKE_S:
+            audio = np.concatenate(self._buf)
+            self._reset_segment()
+            if self.interrupt_wake and self.matcher.find(self.transcribe(audio).strip()):
+                self._fire("wake")
+
+    def _fire(self, how: str):
+        cut, self._cut = self._cut, None
+        if cut:
+            cut(how)
+
+    def take_over(self):
+        """After a cut: the conversation goes on, and what was said while cutting in is the start of the request."""
+        held, self._held = self._held, None
+        self._reset_segment()
+        self.state, self._active_quiet = "ACTIVE", 0.0
+        if held:
+            self._buf, self._in_speech = held, True
+            if self.on_audio:
+                self.on_audio(np.concatenate(held))
+        self.paused = False
+
     def _reset_segment(self):
         self._buf, self._speech_run, self._silence, self._in_speech = [], 0, 0.0, False
         self._ignoring = False
@@ -72,6 +132,7 @@ class ListenLoop:
     def feed(self, frame: np.ndarray):
         """One frame of 16 kHz mono float audio, FRAME samples long."""
         if self.paused:
+            self._while_talking(frame)
             return
         speech = self.is_speech(frame)
         if self._ignoring:
@@ -91,7 +152,7 @@ class ListenLoop:
                 self._speech_run, self._buf = 0, []
                 if self.state == "ACTIVE":
                     self._active_quiet += FRAME_S
-                    if self._active_quiet >= FOLLOW_UP_S:
+                    if self._active_quiet >= self.follow_up_s:
                         self.state = "IDLE"
                         self.events.on_idle()
             return
@@ -101,7 +162,7 @@ class ListenLoop:
         self._silence = 0.0 if speech else self._silence + FRAME_S
         length = len(self._buf) * FRAME_S
         limit = MAX_REQUEST_S if self.state == "ACTIVE" else MAX_WAKE_S
-        end_after = END_SILENCE_S if self.state == "ACTIVE" else WAKE_SILENCE_S
+        end_after = self.end_silence_s if self.state == "ACTIVE" else WAKE_SILENCE_S
         if self._silence >= end_after or length >= limit:
             self._finish_segment(too_long=length >= limit and self.state == "IDLE")
 

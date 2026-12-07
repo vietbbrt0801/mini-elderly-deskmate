@@ -110,7 +110,7 @@ public class RobotService extends Service {
                 PendingIntent.FLAG_IMMUTABLE);
         getSystemService(NotificationManager.class).notify(ALERT, new Notification.Builder(this, "alert")
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("⏰ Đến giờ rồi")
+                .setContentTitle("Đến giờ rồi")
                 .setContentText(key.substring(key.indexOf('|') + 1))
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setContentIntent(open)
