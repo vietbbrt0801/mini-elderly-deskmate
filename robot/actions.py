@@ -1,22 +1,17 @@
 """The ONLY things the model may make happen (Gemini "function calling"). A fixed list: no free-form commands.
 
 Music is started after the robot has finished talking, and paused while a conversation is on so it is not heard as speech.
-Music plays on the real robot over ssh (reachy-mini-mcp-local/src/music.py), so it is not available in the simulator.
+Music plays through the music service on the robot (music_service.py), so it is not available in the simulator.
 """
 import json
 import math
-import os
-import sys
 import threading
 import time
 import urllib.request
-from pathlib import Path
 
 import config
 import timers
 from music_service import to_level   # the robot's own scale is not even: 50 on it is nearly silent
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def _fn(name, description, required=(), /, **props):     # "/": a tool may have a parameter called name
@@ -61,15 +56,6 @@ SLEEP_MOVE_S = 8.0          # the sleep move takes up to about this long
 LABELS = {"play_music": "mở nhạc", "stop_music": "tắt nhạc", "set_volume": "chỉnh âm lượng", "say": "nhắc",
           "go_to_sleep": "đi ngủ", "wiggle_antennas": "vẫy ăng-ten"}
 HEADS = {"left": (0, 25), "right": (0, -25), "up": (-18, 0), "down": (18, 0), "center": (0, 0)}   # pitch, yaw degrees
-
-
-def _music_module():
-    sys.path.append(str(ROOT / "reachy-mini-mcp-local" / "src"))
-    tool = ROOT / "env_mcp" / "bin" / "yt-dlp"
-    if tool.exists():
-        os.environ.setdefault("YTDLP", str(tool))
-    import music
-    return music
 
 
 def spoken_time(seconds) -> str:
@@ -177,7 +163,6 @@ class Actions:
         self.api, self.memory, self.sim, self.log, self.sleep = f"http://{host}:8000/api", memory, sim, log, sleep
         self._post, self._music = post or self._http, music
         self._get = get or (lambda path: urllib.request.urlopen(self.api + path, timeout=5).read())
-        os.environ.setdefault("REACHY_SSH_TARGET", f"pollen@{host}")
         self.pending = None            # a track waiting for the robot to stop talking
         self.playing = False
         self.held = False              # we paused the voice-requested music and must resume it
@@ -237,7 +222,8 @@ class Actions:
     def music(self):
         if self.sim:
             raise RuntimeError("Nhạc chỉ phát được trên robot thật.")
-        self._music = self._music or _music_module()
+        if not self._music:
+            raise RuntimeError("Chưa nối được dịch vụ nhạc trên robot.")
         return self._music
 
     def __call__(self, name: str, args: dict) -> str:
@@ -382,7 +368,7 @@ class Actions:
         self._service("pause")
         if self.service:                        # everything plays through the service
             return bool(self.service.paused)
-        if self.sim:
+        if self.sim or not self._music:
             return False
         try:                                    # started by voice; ask the robot, it may predate this run
             if self.music().status().get("playing"):

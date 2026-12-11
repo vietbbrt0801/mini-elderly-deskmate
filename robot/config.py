@@ -25,7 +25,7 @@ LIVE = True                        # replies by Gemini Live (needs GEMINI_API_KE
 LIVE_MODEL = "gemini-2.5-flash-native-audio-preview-12-2025"   # cheapest Live model: audio $3/M in, $12/M out (25 tokens/s); text $0.50/$2
 LIVE_VOICE = "Kore"
 MEMORY = True                      # remember facts and recent talk between conversations (robot/data/memory.json; sent to Google)
-VOICE_DBFS = -12                   # average level of the robot's voice while talking (see reachy-mini-mcp-local/src/speech_worker.py)
+VOICE_DBFS = -12                   # average level of the robot's voice while talking
 GOODBYE = ["tạm biệt", "chào tạm biệt", "dừng lại", "thôi nhé", "hẹn gặp lại"]   # saying one of these ends the conversation
 
 # When the robot starts talking by itself (triggers.py). It also greets once when the voice loop starts.
