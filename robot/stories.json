@@ -1,0 +1,84 @@
+{
+ "_about": "Things the robot can tell, read out part by part so nothing is made up. Only well-known folk tales, folk jokes, ca dao and riddles. kind: co_tich, cuoi, ca_dao, do. For a riddle the last part is the answer.",
+ "items": [
+  {"id": "cay-khe", "kind": "co_tich", "title": "Cây khế", "parts": [
+   "Ngày xưa có hai anh em. Cha mẹ mất, người anh tham lam chiếm hết ruộng vườn, nhà cửa, chỉ để cho người em một túp lều và một cây khế.",
+   "Người em chăm cây khế, cây sai trĩu quả. Một hôm có con chim lạ đến ăn khế, người em than thở, chim bảo: ăn một quả, trả cục vàng, may túi ba gang, mang đi mà đựng.",
+   "Người em may đúng túi ba gang, được chim chở ra đảo xa lấy vàng, chỉ lấy vừa đủ túi rồi về. Từ đó người em đỡ khổ, lại hay giúp người nghèo.",
+   "Người anh biết chuyện, đòi đổi cả gia tài lấy cây khế. Chim lại đến, người anh may túi mười hai gang, lấy vàng nhét đầy cả túi lẫn người. Chim bay qua biển nặng quá, nghiêng cánh, người anh rơi xuống biển. Thế mới có câu: ăn khế trả vàng, tham thì thâm."]},
+  {"id": "son-tinh", "kind": "co_tich", "title": "Sơn Tinh, Thủy Tinh", "parts": [
+   "Vua Hùng thứ mười tám có người con gái tên Mị Nương, xinh đẹp nết na. Vua muốn kén cho con một người chồng tài giỏi.",
+   "Có hai chàng đến cầu hôn: Sơn Tinh, chúa vùng non cao, và Thủy Tinh, chúa vùng nước thẳm. Ai cũng tài, vua bèn ra sính lễ: một trăm ván cơm nếp, một trăm nệp bánh chưng, voi chín ngà, gà chín cựa, ngựa chín hồng mao. Ai mang đến trước thì được rước Mị Nương.",
+   "Sáng hôm sau Sơn Tinh đến trước, rước Mị Nương về núi. Thủy Tinh đến sau, tức giận dâng nước đánh Sơn Tinh. Nước dâng đến đâu, Sơn Tinh bốc đồi dời núi chặn đến đó, nước dâng cao bao nhiêu, núi cao lên bấy nhiêu.",
+   "Thủy Tinh đuối sức phải rút quân. Nhưng năm nào Thủy Tinh cũng dâng nước đánh Sơn Tinh. Người xưa kể chuyện này để giải thích mùa mưa lũ hằng năm, và cũng là chuyện ông cha ta đắp đê chống lũ."]},
+  {"id": "thanh-giong", "kind": "co_tich", "title": "Thánh Gióng", "parts": [
+   "Đời vua Hùng thứ sáu, ở làng Gióng có hai vợ chồng già sinh được một cậu con trai. Lạ thay, cậu bé lên ba tuổi mà vẫn không biết nói, biết cười, đặt đâu nằm đấy.",
+   "Bấy giờ giặc Ân sang xâm lược, vua sai sứ giả đi tìm người tài. Nghe tiếng sứ giả, cậu bé bỗng cất tiếng nói: mẹ ra mời sứ giả vào đây. Cậu xin vua làm cho một con ngựa sắt, một cái roi sắt và một áo giáp sắt.",
+   "Từ hôm đó cậu lớn nhanh như thổi, cơm ăn mấy cũng không no. Cả làng góp gạo nuôi cậu. Khi ngựa sắt, roi sắt mang tới, cậu vươn vai thành tráng sĩ, nhảy lên ngựa xông ra trận.",
+   "Roi sắt gãy, Gióng nhổ những bụi tre bên đường quật vào giặc, giặc tan vỡ. Đánh xong, Gióng cởi áo giáp để lại, cưỡi ngựa lên đỉnh núi Sóc rồi bay về trời. Vua phong là Phù Đổng Thiên Vương, đến nay làng Gióng vẫn mở hội vào tháng tư."]},
+  {"id": "tre-tram-dot", "kind": "co_tich", "title": "Cây tre trăm đốt", "parts": [
+   "Ngày xưa có anh Khoai, hiền lành chăm chỉ, đi ở cho một lão nhà giàu. Lão hứa: con chịu khó làm cho ta ba năm, ta sẽ gả con gái cho.",
+   "Ba năm anh Khoai làm lụng quần quật, nhà lão giàu lên trông thấy. Đến lúc cưới, lão lại lật lọng, bảo anh vào rừng tìm cây tre trăm đốt về làm đũa cưới thì mới gả, rồi đem con gái gả cho người khác.",
+   "Anh Khoai tìm mãi không thấy cây tre nào đủ trăm đốt, ngồi khóc. Bụt hiện lên, bảo anh chặt đủ trăm đốt tre rồi đọc: khắc nhập, khắc nhập. Trăm đốt liền lại thành một cây tre dài.",
+   "Anh vác cây tre về, lão nhà giàu chạy ra xem, anh đọc khắc nhập, lão dính chặt vào cây tre. Lão van xin, hứa gả con gái cho anh. Anh đọc khắc xuất, lão mới gỡ ra được. Anh Khoai cưới được vợ, sống hạnh phúc."]},
+  {"id": "mai-an-tiem", "kind": "co_tich", "title": "Sự tích dưa hấu", "parts": [
+   "Đời vua Hùng có Mai An Tiêm là con nuôi của vua, được vua thương. Một lần An Tiêm nói: của cải là do mình làm ra. Vua cho là kiêu ngạo, đày cả nhà ra hoang đảo.",
+   "Ra đảo, An Tiêm không nản, dựng lều, tìm cái ăn. Một hôm có đàn chim bay qua thả xuống mấy hạt giống lạ. An Tiêm nghĩ: chim ăn được thì người ăn được, bèn đem gieo.",
+   "Hạt mọc thành dây, ra những quả to vỏ xanh ruột đỏ hạt đen, ăn ngọt mát. An Tiêm trồng thêm, khắc tên mình lên quả thả xuống biển, thuyền buôn vớt được, tìm ra đảo đổi hàng.",
+   "Vua biết chuyện, hối hận, cho đón cả nhà về. Đó là sự tích quả dưa hấu, và cũng là chuyện tự tay làm ra của cải."]},
+  {"id": "trau-cau", "kind": "co_tich", "title": "Sự tích trầu cau", "parts": [
+   "Ngày xưa có hai anh em Tân và Lang giống nhau như đúc, thương yêu nhau lắm. Người anh lấy vợ, người em vẫn ở cùng nhà.",
+   "Một lần người em bị chị dâu nhận nhầm là chồng. Người em buồn, bỏ nhà ra đi, đến bờ suối thì ngồi khóc rồi hoá thành tảng đá vôi.",
+   "Người anh đi tìm em, đến chỗ ấy cũng hoá thành cây cau mọc bên tảng đá. Người vợ đi tìm chồng, tựa vào cây cau mà chết, hoá thành cây trầu quấn quanh thân cau.",
+   "Sau có người lấy lá trầu, quả cau, chút vôi nhai cùng, thấy miệng đỏ thắm. Từ đó có tục ăn trầu, và miếng trầu là đầu câu chuyện trong cưới hỏi."]},
+  {"id": "mam-da", "kind": "cuoi", "title": "Trạng Quỳnh và món mầm đá", "parts": [
+   "Chúa Trịnh ăn đủ của ngon vật lạ mà vẫn chán. Trạng Quỳnh tâu có món mầm đá rất ngon, chúa liền đòi ăn.",
+   "Quỳnh sai đem đá ninh từ sáng, dặn chúa phải chờ cho chín. Đến trưa, đến chiều chúa đói lắm, đòi mãi. Quỳnh dọn ra cơm với một lọ tương, đề hai chữ đại phong.",
+   "Chúa đói quá, ăn cơm với tương thấy ngon vô cùng, hỏi đại phong là gì. Quỳnh thưa: gió lớn thì đổ chùa, đổ chùa thì tượng lo, tượng lo là lọ tương đấy ạ. Rồi tâu: no thì chẳng có gì vừa miệng, đói thì ăn gì cũng ngon."]},
+  {"id": "lon-cuoi-ao-moi", "kind": "cuoi", "title": "Lợn cưới, áo mới", "parts": [
+   "Có anh tính hay khoe, may được cái áo mới, cứ đứng ở cửa chờ người ta đi qua khen. Đứng từ sáng đến chiều chẳng ai để ý.",
+   "Bỗng có anh khác cũng hay khoe, chạy qua hỏi to: bác có thấy con lợn cưới của tôi chạy qua đây không?",
+   "Anh kia liền giơ vạt áo ra bảo: từ lúc tôi mặc cái áo mới này, tôi chẳng thấy con lợn nào chạy qua cả!"]},
+  {"id": "treo-bien", "kind": "cuoi", "title": "Treo biển", "parts": [
+   "Có nhà bán cá treo tấm biển: Ở đây có bán cá tươi. Có người qua bảo: nhà này xưa nay quen bán cá ươn hay sao mà phải đề chữ tươi? Chủ nhà bỏ chữ tươi.",
+   "Người khác qua bảo: ở đây chẳng lẽ ra hàng hoa? Chủ nhà bỏ hai chữ ở đây. Người nữa bảo: chẳng bán thì bày ra làm gì? Chủ nhà bỏ chữ có bán.",
+   "Còn mỗi chữ cá, lại có người bảo: chưa đến đầu phố đã ngửi thấy mùi cá, đề làm gì nữa. Chủ nhà cất nốt tấm biển. Chuyện cười người không có chính kiến, ai nói gì cũng nghe."]},
+  {"id": "tam-dai", "kind": "cuoi", "title": "Tam đại con gà", "parts": [
+   "Có anh học ít mà hay khoe chữ, được mời về dạy trẻ. Gặp chữ kê là con gà, anh không biết, liền nói liều: dủ dỉ là con dù dì.",
+   "Anh khấn thổ công xin ba đài âm dương, được cả ba, yên tâm dạy trẻ đọc to: dủ dỉ là con dù dì. Bố đứa trẻ nghe thấy, đến hỏi chữ ấy là gì.",
+   "Anh thầy bí quá bảo: dủ dỉ là chị con công, con công là ông con gà. Chuyện cười người dốt mà hay giấu dốt."]},
+  {"id": "cong-cha", "kind": "ca_dao", "title": "Công cha như núi Thái Sơn", "parts": [
+   "Công cha như núi Thái Sơn, nghĩa mẹ như nước trong nguồn chảy ra. Một lòng thờ mẹ kính cha, cho tròn chữ hiếu mới là đạo con.",
+   "Ý câu này là công ơn cha mẹ to lớn như núi cao, như nước nguồn không bao giờ cạn, làm con phải hiếu thảo cho trọn."]},
+  {"id": "bau-bi", "kind": "ca_dao", "title": "Bầu ơi thương lấy bí cùng", "parts": [
+   "Bầu ơi thương lấy bí cùng, tuy rằng khác giống nhưng chung một giàn.",
+   "Ông bà mình mượn quả bầu, quả bí leo chung một giàn để dặn người cùng làng cùng nước phải thương yêu, đùm bọc nhau."]},
+  {"id": "bat-com", "kind": "ca_dao", "title": "Ai ơi bưng bát cơm đầy", "parts": [
+   "Ai ơi bưng bát cơm đầy, dẻo thơm một hạt, đắng cay muôn phần.",
+   "Câu này nhắc người ăn nhớ đến công người làm ra hạt gạo, một nắng hai sương ngoài đồng mới có bát cơm."]},
+  {"id": "xu-nghe", "kind": "ca_dao", "title": "Đường vô xứ Nghệ", "parts": [
+   "Đường vô xứ Nghệ quanh quanh, non xanh nước biếc như tranh họa đồ.",
+   "Câu ca dao khen cảnh xứ Nghệ đường núi quanh co, núi xanh sông biếc đẹp như bức tranh vẽ."]},
+  {"id": "nhieu-dieu", "kind": "ca_dao", "title": "Nhiễu điều phủ lấy giá gương", "parts": [
+   "Nhiễu điều phủ lấy giá gương, người trong một nước phải thương nhau cùng.",
+   "Tấm nhiễu đỏ phủ lên giá gương để giữ cho gương khỏi bụi, cũng như người cùng một nước phải che chở cho nhau."]},
+  {"id": "mot-cay", "kind": "ca_dao", "title": "Một cây làm chẳng nên non", "parts": [
+   "Một cây làm chẳng nên non, ba cây chụm lại nên hòn núi cao.",
+   "Ý là một người thì khó làm nên việc lớn, nhiều người đồng lòng thì việc khó mấy cũng xong."]},
+  {"id": "do-nhan", "kind": "do", "title": "Câu đố quả nhãn", "parts": [
+   "Cháu đố bác nhé: Da cóc mà bọc bột lọc, bột lọc mà bọc hòn than. Là quả gì?",
+   "Là quả nhãn đấy ạ: vỏ sần như da cóc, cùi trắng như bột lọc, hạt đen như hòn than."]},
+  {"id": "do-but-chi", "kind": "do", "title": "Câu đố bút chì", "parts": [
+   "Cháu đố bác nhé: Ruột dài từ mũi đến chân, mũi mòn ruột cũng dần dần mòn theo. Là cái gì?",
+   "Là cái bút chì ạ: ruột chì chạy suốt thân, viết mòn đầu thì ruột cũng mòn theo."]},
+  {"id": "do-mat-trang", "kind": "do", "title": "Câu đố mặt trăng", "parts": [
+   "Cháu đố bác nhé: Bằng cái vung, vùng xuống ao, đào chẳng thấy, lấy chẳng được. Là cái gì?",
+   "Là mặt trăng ạ: tròn như cái vung, bóng in xuống ao mà chẳng ai vớt được."]},
+  {"id": "do-quat-nan", "kind": "do", "title": "Câu đố quạt nan", "parts": [
+   "Cháu đố bác nhé: Thân em xưa ở bụi tre, mùa đông xếp lại, mùa hè mở ra. Là cái gì?",
+   "Là cái quạt nan ạ: làm từ nan tre, mùa hè mở ra quạt mát, mùa đông gấp cất đi."]},
+  {"id": "do-ga-trong", "kind": "do", "title": "Câu đố con gà trống", "parts": [
+   "Cháu đố bác câu dễ nhé: Con gì mào đỏ, gáy ò ó o, sáng sớm tinh mơ gọi người thức dậy?",
+   "Là con gà trống ạ. Câu này dễ quá, bác đoán ra ngay phải không ạ."]}
+ ]
+}

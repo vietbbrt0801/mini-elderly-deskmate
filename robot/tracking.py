@@ -25,17 +25,40 @@ def http_switch(base: str, weight: float = 1.0):
             lambda: post("/media/tracking/disable"))
 
 
+class HeadHold:
+    """"Đứng yên, đừng quay đầu": kept on the robot until they say it may move again, also after a restart.
+    While held the head does not follow faces and makes no gestures; waking, sleeping and a direct "quay trái" still work."""
+
+    def __init__(self, path=None, follow: float = 1.0):
+        self.path, self.follow = path, follow
+        try:
+            self.held = bool(json.loads(path.read_text())["held"]) if path else False
+        except (OSError, ValueError, KeyError, TypeError):
+            self.held = False
+
+    def weight(self) -> float:
+        """How strongly the head follows a face now. 0: the camera may look for a face, the head stays."""
+        return 0.0 if self.held else self.follow
+
+    def set(self, held: bool):
+        self.held = bool(held)
+        if self.path:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps({"held": self.held}))
+
+
 class FaceTracking:
     def __init__(self, enable: Optional[Callable] = None, disable: Optional[Callable] = None,
                  consent: Callable[[], bool] = lambda: False, log=print):
         if enable is None or disable is None:
             enable, disable = http_switch(DAEMON)
         self._enable, self._disable, self._consent, self._log = enable, disable, consent, log
+        self.paused = lambda: False             # True while the self-test moves the head
         self.on = False
 
     def start(self):
         """Switch tracking on, if the user agreed and it is not already on."""
-        if self.on or not self._consent():
+        if self.on or not self._consent() or self.paused():
             return
         try:
             self._enable()

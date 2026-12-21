@@ -45,7 +45,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import selftest
 from telegram import Bot, Family, tidy
-from wakeword import usable_phrase
+from wakeword import strip_marks, usable_phrase, words
 
 HOME = os.path.expanduser("~/deskmate")
 TOKEN_FILE = os.path.join(HOME, "music_token")
@@ -92,7 +92,29 @@ def _fetch(url, params=None, data=None, timeout=15):
         return r.read()
 
 
+# Voice of Vietnam, by its own addresses: the public directory is often down or lists dead copies. Most specific first;
+# matched on the name without accent marks. Checked 19 December 2026.
+VOV = "https://audio-lss.vov.vn/live/"
+STATIONS = [
+    (r"giao thong.*\b(sai gon|ho chi minh|hcm)\b|\bfm ?91\b", "VOV Giao thông TP.HCM",
+     "https://play.vovgiaothong.vn/live/gthcm/playlist.m3u8"),
+    (r"\b(vov|dai|kenh|radio) giao thong\b|^giao thong( ha noi)?$", "VOV Giao thông Hà Nội",
+     "https://play.vovgiaothong.vn/live/gthn/playlist.m3u8"),
+    (r"\bvov ?(2|hai)\b", "VOV2", VOV + "vov2.m3u8"),
+    (r"\bvov ?(3|ba)\b", "VOV3", VOV + "vov3.m3u8"),
+    (r"\bvov ?(1|mot)\b|^(dai )?vov$|^(dai )?tieng noi viet nam$|^(dai|radio|dai phat thanh|thoi su|dai thoi su)$", "VOV1",
+     VOV + "vov1.m3u8"),
+]
+
+
+def known_station(name):
+    plain = " ".join(strip_marks(w) for w in words(str(name)))
+    return next(({"title": title, "uri": uri, "source": "radio"} for rx, title, uri in STATIONS if re.search(rx, plain)), None)
+
+
 def find_radio(name):
+    if known_station(name):
+        return known_station(name)
     params = {"name": name, "hidebroken": "true", "order": "votes", "reverse": "true", "limit": "10"}
     stations, last = None, None
     for server in RADIO_SERVERS:
@@ -130,6 +152,17 @@ def find_url(link):
     return {"title": link.strip(), "uri": link.strip(), "source": "url"}
 
 
+def link_plays(url) -> bool:
+    """False only if the server refuses the link; when in doubt let the player try."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"Range": "bytes=0-1023"}), timeout=8) as r:
+            return bool(r.read(1))
+    except urllib.error.HTTPError as e:
+        return e.code not in (403, 404, 410)
+    except Exception:
+        return True
+
+
 def find_youtube(query, music=False):
     if not os.path.isdir(os.path.join(LIB, "yt_dlp")):
         raise Problem("YouTube is not set up on the robot yet.")
@@ -139,13 +172,18 @@ def find_youtube(query, music=False):
     else:
         target = f"ytsearch1:{q} official audio" if music else f"ytsearch1:{q}"
     env = dict(os.environ, PYTHONPATH=LIB)
-    r = subprocess.run([sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings", "--skip-download",
-                        "-f", "bestaudio[ext=m4a]/bestaudio", "--print", "%(id)s", "--print", "%(title)s",
-                        "--print", "%(url)s", target],
-                       capture_output=True, text=True, timeout=60, env=env)
-    lines = [l for l in r.stdout.splitlines() if l.strip()]
-    if r.returncode != 0 or len(lines) < 3 or not lines[-1].startswith("http"):
-        raise Problem("YouTube would not give me audio for that.")
+    for _ in range(4):                       # about a third of the links it gives out are refused (403) for good: ask for another
+        r = subprocess.run([sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings", "--skip-download",
+                            "-f", "bestaudio[ext=m4a]/bestaudio", "--print", "%(id)s", "--print", "%(title)s",
+                            "--print", "%(url)s", target],
+                           capture_output=True, text=True, timeout=60, env=env)
+        lines = [l for l in r.stdout.splitlines() if l.strip()]
+        if r.returncode != 0 or len(lines) < 3 or not lines[-1].startswith("http"):
+            raise Problem("YouTube would not give me audio for that.")
+        if link_plays(lines[-1]):
+            break
+    else:
+        raise Problem("YouTube refused to play that just now.")
     return {"id": lines[-3], "title": lines[-2], "uri": lines[-1], "source": "youtube music" if music else "youtube"}
 
 
@@ -420,7 +458,7 @@ class DevPrompt:
 
 
 # Waits the owner can change in the app (advanced menu): name -> (default, smallest, largest)
-DELAYS = {"end_silence": (0.8, 0.4, 3.0),       # s of quiet before the person counts as finished
+DELAYS = {"end_silence": (1.5, 0.4, 3.0),       # s of quiet before the person counts as finished
           "follow_up": (8.0, 3.0, 60.0),        # s it keeps listening after an answer
           "interrupt": (0.8, 0.3, 3.0),         # s of speech that stops the robot while it is talking
           "action": (0.0, 0.0, 10.0),           # s between "please wait" and doing what was asked
@@ -430,12 +468,17 @@ DELAYS = {"end_silence": (0.8, 0.4, 3.0),       # s of quiet before the person c
           "face_gap": (60.0, 5.0, 480.0)}       # minutes without talk before greeting a face
 
 
+YOU = ("bác", "ông", "bà", "cụ", "cô", "chú", "dì", "cậu", "mợ", "thím", "mệ", "anh", "chị")
+ME = ("cháu", "con", "em")
+
+
 class Settings:
     """Choices made in the phone app, kept on the robot."""
     DEFAULTS = {"announce": True, "wake": "xin chào",     # wake: the phrase that starts a conversation
                 "antenna_wake": True,                      # moving an antenna wakes a sleeping robot
                 "interrupt_wake": True, "interrupt_voice": True,    # cutting in while it talks
                 "name": "", "age": 0,                      # who the robot talks with ("" and 0: not told)
+                "you": "", "me": "",                       # how to address them, and what the robot calls itself ("": bác, cháu)
                 "delays": {k: v[0] for k, v in DELAYS.items()}}
 
     def __init__(self, path=os.path.join(HOME, "settings.json")):
@@ -454,6 +497,10 @@ class Settings:
                 out[key] = bool(values[key])
         if "name" in values:
             out["name"] = tidy(values["name"], 40)
+        for key, allowed in (("you", YOU), ("me", ME)):
+            if key in values:
+                word = tidy(values[key], 10).lower()
+                out[key] = word if word in allowed else ""
         if "age" in values:
             try:
                 age = int(values["age"] or 0)
@@ -766,6 +813,8 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
 
     # The phone's "talk to me" button. The voice loop runs elsewhere and collects the tap by asking.
     talk = {"asked": None, "listener": None, "lock": threading.Lock()}
+    testing = {"until": 0.0}       # a self-test is moving the robot: the voice loop holds the head still until then
+    waiting_timers = {"items": [], "at": 0.0}     # what the voice loop has set for later, as it last reported it
     heard = {"woke": None, "hush": False}   # when the wake phrase was last heard; "end that conversation" from the app
 
     if autoplay is None:
@@ -925,6 +974,7 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
             if name not in tests:
                 return {"ok": False, "message": "Unknown request."}
             t = time.monotonic()
+            testing["until"] = t + 30            # and 30 s after each test, so a whole run stays covered
             if not selftest.busy.acquire(timeout=40):            # one at a time: two tests must not move the robot at once
                 ok, detail = False, "Đang chạy bài thử khác."
             else:
@@ -934,6 +984,7 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
                     ok, detail = False, str(e) if isinstance(e, (RuntimeError, Problem)) else f"Không làm được ({type(e).__name__})."
                 finally:
                     selftest.busy.release()
+                    testing["until"] = time.monotonic() + 30
             return {"ok": True, "test": {"name": name, "ok": ok, "detail": detail, "ms": int((time.monotonic() - t) * 1000)}}
 
         def _authorised(self):
@@ -957,7 +1008,8 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
                                         "delays": settings.get()["delays"],
                                         "interrupt_wake": settings.get()["interrupt_wake"],
                                         "interrupt_voice": settings.get()["interrupt_voice"],
-                                        "playing": media_playing() or bool(gap and not gap[1])})
+                                        "playing": media_playing() or bool(gap and not gap[1]),
+                                        "testing": time.monotonic() < testing["until"]})
             if self.path == "/status":
                 return self._send(200, {"ok": True, "status": status()})
             self._send(404, {"ok": False, "message": "Unknown request."})
@@ -1012,7 +1064,7 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
                     return self._send(200, {"ok": True})
                 now = time.strftime("%H:%M")
                 sent = (family.reply(text) if what == "reply" else
-                        family.bot.send(f"CẦN GIÚP lúc {now}: {text}") if what == "help" else
+                        family.alert(text) if what == "help" else
                         family.bot.send(f"Chưa xác nhận lời nhắc lúc {now}: {text}") if what == "missed" else 0)
                 return self._send(200, {"ok": bool(sent), "sent": sent})
             if self.path == "/profile/ask":          # first run: the app asks the robot to ask for name and age
@@ -1030,6 +1082,18 @@ def make_handler(player, token, finder=find, pair_seconds=PAIR_SECONDS, autoplay
                 return self._send(200, self._admin(body))
             if self.path.startswith("/wifi/"):
                 return self._send(200, self._wifi(body))
+            if self.path == "/timers/report":            # from the voice loop, every couple of seconds
+                items = body.get("items") if isinstance(body.get("items"), list) else []
+                waiting_timers["items"] = [{"in_s": max(0, int(i.get("in_s", 0))), "what": clean(i.get("what", ""), 40),
+                                            "item": clean(i.get("item", ""), 300)} for i in items[:10] if isinstance(i, dict)]
+                waiting_timers["at"] = time.monotonic()
+                return self._send(200, {"ok": True})
+            if self.path == "/timers":                   # for the app
+                age = time.monotonic() - waiting_timers["at"]
+                if not waiting_timers["at"] or age > 15:     # no voice loop: its timers are gone with it
+                    return self._send(200, {"ok": False, "message": "The voice loop is not running."})
+                return self._send(200, {"ok": True, "timers": [{**i, "in_s": max(0, int(i["in_s"] - age))}
+                                                               for i in waiting_timers["items"]]})
             if self.path == "/talk":
                 with talk["lock"]:
                     now = time.monotonic()

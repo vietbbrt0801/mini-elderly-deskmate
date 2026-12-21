@@ -68,6 +68,7 @@ class Cues:
         self._step_s, self._tick_s, self._side = step_s, tick_s, side
         self._pair = SWING
         self._stop = threading.Event()
+        self._lock = threading.RLock()
         self._thread: Optional[threading.Thread] = None
         self._pos = REST
         self._warned = False
@@ -142,20 +143,22 @@ class Cues:
 
     def listening(self):
         """Start swinging (does nothing if it already is)."""
-        if self._thread and self._thread.is_alive():
-            return
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._swing, name="antenna-cue", daemon=True)
-        self._thread.start()
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                return
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._swing, name="antenna-cue", daemon=True)
+            self._thread.start()
 
     def rest(self):
         """Stop swinging and ease the antennas back to rest."""
-        self._stop.set()
-        if self._thread and self._thread.is_alive() and self._thread is not threading.current_thread():
-            self._thread.join(timeout=2)
-        self._ramp(self._here(), REST, 0.6, stoppable=False)
-        self._send(REST)
-        self.shown = "rest"
+        with self._lock:
+            self._stop.set()
+            if self._thread and self._thread.is_alive() and self._thread is not threading.current_thread():
+                self._thread.join(timeout=2)
+            self._ramp(self._here(), REST, 0.6, stoppable=False)
+            self._send(REST)
+            self.shown = "rest"
 
     def wrap(self, events):
         """Events that also drive the cue. The original callbacks still run, after the cue."""
@@ -166,7 +169,7 @@ class Cues:
             events.on_wake(rem)
 
         def on_request(text):               # the person's speech has ended
-            self.rest()
+            threading.Thread(target=self.rest, daemon=True).start()     # 0.7 s: the answer must not wait for it
             events.on_request(text)
 
         def on_idle():

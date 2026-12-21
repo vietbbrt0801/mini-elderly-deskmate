@@ -1,11 +1,16 @@
-"""Things to do later: "in two minutes, put the music on". Kept in memory only, so a restart clears them.
+"""Things to do later: "in two minutes, put the music on". Kept in a small file (robot/data/timers.json, ignored by
+Git), so a restart does not lose them; one that came due more than LATE_S before the restart is dropped.
 
 The voice loop calls tick() every second. A timer that is due waits until no conversation is going on.
 """
+import json
+import os
 import threading
 import time
+from pathlib import Path
 
-MAX_TIMERS, MAX_DELAY_S = 10, 24 * 3600
+PATH = Path(__file__).resolve().parent / "data" / "timers.json"
+MAX_TIMERS, MAX_DELAY_S, LATE_S = 10, 24 * 3600, 15 * 60
 
 
 def delay_for(minutes=None, at=None, now=None) -> float:
@@ -23,9 +28,34 @@ def delay_for(minutes=None, at=None, now=None) -> float:
 
 
 class Timers:
-    def __init__(self, fire, busy=lambda: False, clock=time.monotonic, log=print):
+    """clock is the time of day: it must mean the same after a restart. path=None keeps the timers in memory only."""
+
+    def __init__(self, fire, busy=lambda: False, clock=time.time, log=print, path=None):
         self.fire, self.busy, self.clock, self.log = fire, busy, clock, log
-        self.items, self.lock = [], threading.Lock()
+        self.path, self.lock = Path(path) if path else None, threading.Lock()
+        self.items = self._load()
+        self._old = list(self.items)           # set before the restart: these may be too late to do
+
+    def _load(self):
+        if not self.path:
+            return []
+        try:
+            rows = json.loads(self.path.read_text(encoding="utf-8"))
+            return sorted(((float(at), str(action), dict(args)) for at, action, args in rows), key=lambda i: i[0])[:MAX_TIMERS]
+        except (OSError, ValueError, TypeError):
+            return []
+
+    def _save(self):                           # call with the lock held
+        if not self.path:
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.path.with_suffix(".tmp")
+            with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+                json.dump(self.items, f, ensure_ascii=False)
+            os.replace(tmp, self.path)
+        except OSError as e:
+            self.log(f"[timer] could not save: {type(e).__name__}")     # it still runs, from memory
 
     def add(self, seconds: float, action: str, args: dict):
         with self.lock:
@@ -33,11 +63,21 @@ class Timers:
                 raise ValueError("Đã có quá nhiều hẹn giờ.")
             self.items.append((self.clock() + seconds, action, dict(args)))
             self.items.sort(key=lambda i: i[0])
+            self._save()
 
     def cancel(self, action: str = "") -> int:
         with self.lock:
             keep = [i for i in self.items if action and i[1] != action]
             gone, self.items = len(self.items) - len(keep), keep
+            self._save()
+        return gone
+
+    def cancel_where(self, keep_it) -> int:
+        """Remove the timers for which keep_it(action, args) is False."""
+        with self.lock:
+            keep = [i for i in self.items if keep_it(i[1], i[2])]
+            gone, self.items = len(self.items) - len(keep), keep
+            self._save()
         return gone
 
     def pending(self):
@@ -50,7 +90,12 @@ class Timers:
         with self.lock:
             if not self.items or self.items[0][0] > self.clock() or self.busy():
                 return None
-            _, action, args = self.items.pop(0)
+            item = self.items.pop(0)
+            self._save()
+            at, action, args = item
+            if item in self._old and self.clock() - at > LATE_S and action != "medicine":     # a missed medicine is still asked about
+                self.log(f"[timer] {action} came due while the robot was off: dropped")
+                return None
         try:
             self.fire(action, args)
         except Exception as e:

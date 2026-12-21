@@ -33,21 +33,31 @@ class Triggers:
     face() returns True/False (or raises); button() returns True once for each tap."""
 
     def __init__(self, busy, start, face=None, button=None, clock=time.time, local=time.localtime, log=print,
-                 asleep=None, media=None, still=None, announce=None, title=None):
+                 asleep=None, media=None, still=None, announce=None, title=None, testing=None):
         self.busy, self.start, self.face, self.button = busy, start, face, button
         self.clock, self.local, self.log, self.asleep = clock, local, log, asleep
-        self.media, self.still = media, still
+        self.media, self.still, self.testing = media, still, testing
         self.announce, self.title, self.last_title = announce, title, ""
         self.done = set()                      # (date, set time) already handled
         self.last_talk = None                  # when a conversation was last on
         self.last_seen = clock()               # whoever is there at start-up has just been greeted
         self.hits = 0
         self._failed = set()
+        self.presence = []                     # (when, day) of today's presence lines
+        self.seen_since = None                 # a face has been there without a break since
+
 
     def tick(self):
         now, t = self.clock(), self.local()
         now_min = t.tm_hour * 60 + t.tm_min
         pressed = self._try("button", self.button)
+        if self._try("testing", self.testing):
+            # the self-test is moving the head and body: no face following, no re-centring, no conversations
+            if hasattr(self.face, "rest"):
+                self.face.rest()                # following comes back on at the first look after the test
+            if self.still:
+                self.still.on = False
+            return None
         title = self.title() if self.title else ""
         if title and title != self.last_title and not self.busy():
             self.announce(title)
@@ -82,6 +92,15 @@ class Triggers:
         if (self.hits == 2 and absent >= config.FACE_AWAY_S
                 and (self.last_talk is None or now - self.last_talk >= config.FACE_GAP_S)):
             return self._go("face", now)
+        # someone has been near for a while, quiet: a short line now and then, so the robot feels like company
+        self.seen_since = (self.seen_since or now) if seen else None
+        day = (t.tm_year, t.tm_yday)
+        self.presence = [(p, d) for p, d in self.presence if d == day]
+        if (self.seen_since and now - self.seen_since >= config.PRESENCE_SEEN_S and len(self.presence) < config.PRESENCE_PER_DAY
+                and now - (self.last_talk or 0.0) >= config.PRESENCE_AFTER_TALK_S
+                and now - max((p for p, _ in self.presence), default=0.0) >= config.PRESENCE_GAP_S):
+            self.presence.append((now, day))
+            return self._go("presence", now)
         return None
 
     def _go(self, reason, now):
@@ -138,7 +157,7 @@ class FaceWatch:
     def on(self):
         if moving(self.call, self.api):
             return                                  # at the next look
-        self.call(self.api + "/media/tracking/enable", {"weight": self.weight}, method="POST")
+        self.call(self.api + "/media/tracking/enable", {"weight": self.weight() if callable(self.weight) else self.weight}, method="POST")
         self._on_at = self.clock()
 
     def __call__(self) -> bool:
@@ -181,7 +200,7 @@ class Stillness:
         elif self.on:
             self.on = False
             if self.follow_weight is not None:
-                self.call(self.api + "/media/tracking/enable", {"weight": self.follow_weight}, method="POST")
+                self.call(self.api + "/media/tracking/enable", {"weight": self.follow_weight() if callable(self.follow_weight) else self.follow_weight}, method="POST")
 
 
 class AntennaWake:
@@ -243,7 +262,10 @@ class Button:
 
     def __init__(self, host: str, token: str, call=_call):
         self.url, self.token, self.call = f"http://{host}:8780/talk/pending", token, call
+        self.timers_url = f"http://{host}:8780/timers/report"
+        self.timers = None                     # () -> the list of what is set for later, shown in the app
         self.playing = False                   # the same question also reports whether music is playing
+        self.testing = False                   # and whether the self-test is moving the robot
         self.announce = ""                     # and the title of a next song waiting to be announced
         self.on_wake_phrase = self.on_hush = self.on_antenna_wake = self.on_delays = self.on_interrupt = None
         self.on_family = self.on_ask_profile = None
@@ -251,6 +273,7 @@ class Button:
     def __call__(self) -> bool:
         r = self.call(self.url, headers={"X-Token": self.token})
         self.playing = bool(r.get("playing"))
+        self.testing = bool(r.get("testing"))
         self.announce = r.get("announce") or ""
         if r.get("wake") and self.on_wake_phrase:
             self.on_wake_phrase(r["wake"])     # the phrase chosen in the app: takes effect at once
@@ -266,4 +289,9 @@ class Button:
             self.on_ask_profile()
         if r.get("hush") and self.on_hush:
             self.on_hush()
+        if self.timers:
+            try:
+                self.call(self.timers_url, {"items": self.timers()}, headers={"X-Token": self.token})
+            except Exception:
+                pass                               # only the app's list; the tap above must still count
         return bool(r.get("pending"))

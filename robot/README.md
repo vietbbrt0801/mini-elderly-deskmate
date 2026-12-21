@@ -64,14 +64,14 @@ If Gemini fails or there is no key, the recognized words go to Claude (`claude -
 
 ## Replies: Gemini Live (`gemini_live.py`)
 
-- Model `gemini-2.5-flash-native-audio-preview-12-2025`, voice `Kore` (`LIVE_MODEL`, `LIVE_VOICE`; `LIVE = False` turns it off).
+- Model `gemini-3.8-live`, voice `Kore` (`LIVE_MODEL`, `LIVE_VOICE`; `LIVE = False` turns it off).
 - Key: `GEMINI_API_KEY` in `.env` at the project root. It is read at start and never printed.
 - Price on Google's page when checked: audio $3 per million tokens in, $12 out (25 tokens per second); text $0.50 in, $2 out.
 - One session per conversation, so the model remembers earlier turns.
 - Tried live: spoken greetings in the simulator. **Not yet tried: a person's spoken request, or Gemini on the real robot.**
 
-Your own instructions go in `prompt.txt` (read when the loop starts; Gemini only). It now limits conversations to
-Vietnamese and English. The backup voice (Piper) speaks Vietnamese only.
+Your own instructions go in `prompt.txt` (read when the loop starts; Gemini only). The robot always
+speaks Vietnamese, whatever it thinks it heard (`DOING` in `brain.py`). The backup voice (Piper) speaks Vietnamese only.
 
 Music, whether started by voice or from the phone app, pauses for a conversation and resumes after it. A chat
 interrupted by music is carried on, not started afresh.
@@ -193,7 +193,7 @@ activations from TV or background talk.
 
 ## Timers, sleeping, instructions
 
-- "Sau 2 phút mở nhạc" / "9 giờ tắt nhạc" / "nửa tiếng nữa nhắc bác tắt bếp": `set_timer` (see `timers.py`). A due timer waits until no conversation is on. Timers are lost when the voice loop restarts.
+- "Sau 2 phút mở nhạc" / "9 giờ tắt nhạc" / "nửa tiếng nữa nhắc bác tắt bếp": `set_timer` (see `timers.py`). A due timer waits until no conversation is on. They are kept in `robot/data/timers.json`; one that came due more than 15 minutes before a restart is dropped.
 - Told to sleep while music or radio plays, the robot first asks whether to keep it playing. No answer: it sleeps and the audio carries on.
 - The AI's instructions can be read and changed in the app (Settings > Nâng cao). The built-in text is written to `~/deskmate/prompt_default.txt` at start; a changed one is `~/deskmate/prompt_custom.txt` and applies from the next conversation.
 
@@ -212,11 +212,26 @@ While asleep, pushing an antenna more than 25 degrees (`config.ANTENNA_DEAD_ZONE
 - Set up in the app (Settings, or the first run): make a bot with @BotFather, paste its token, press "Thêm người nhà", and the family member sends the bot the 6-digit number followed by who they are (for example `con trai Minh`). Only people who joined that way are heard.
 - A family message is read to the person, who may answer ("send_to_family"). It waits during a conversation and in the quiet hours. No tool can run while it is being read.
 - Alerts: the person asks for help or says they fell or are in pain (`alert_family`, only during a conversation), and a medicine reminder nobody answered (sent by the phone, which must be on the home Wi-Fi).
+- An alert carries a button, "Tôi đã nhận, đang lo". Until a family member presses it, it is sent again every 2 minutes, at most 5 times (every 20 s while it reaches no one). The robot then tells the person who is on it, also at night. An alert does not survive a restart of the music service.
+- Cries for help ("cứu tôi với", "bị ngã", "khó thở", see `phrases.py`) are also matched by the local recognizer, in a conversation or not, without waiting for the model. A TV can set this off. If the message cannot be sent, the robot says so and suggests 115.
 - Messages go through Telegram's servers. The token is in `~/deskmate/telegram.json` (mode 600).
 - The first-run talking part starts by asking name and age; both are told to the model.
 - `telegram.py` must be copied next to `music_service.py` as well.
 
+## From mini-care-robot
+
+Ideas taken from https://github.com/qbsura/mini-care-robot (see `NOTICE.md`):
+
+- `weather.py` (Open-Meteo, no key; `WEATHER_PLACE` is the default place), `search.py` (Google Search through Gemini), `moves.py` (recorded gestures and dances), `phrases.py` (cries for help, "dừng lại", "tắt nhạc"), `denoise.py` (microphone noise suppression, `DENOISE`).
+- `remember_item`: "bác để sổ đỏ trong tủ gỗ", later "sổ đỏ đâu?". Kept with the other memories, so **also sent to Google**.
+- VOV1, VOV2, VOV3 and VOV Giao thông play from their own addresses; other stations still come from the Radio Browser directory.
+
+Not taken: Zalo messages, medicine reminders kept on the robot (the phone keeps them), the separate server.
+
 ## Waits the owner can change
 
 The app's advanced menu changes seven waits (`DELAYS` in `music_service.py`): quiet before a request counts as finished, how long it listens after an answer, a pause before carrying out a command, a pause before going to sleep, how long asleep before the antennas are watched, and the two face-greeting waits. They are kept on the robot and apply within a few seconds.
-\n\n## Cutting in\n\nWhile a live reply plays, saying the wake phrase or simply talking (for `interrupt` seconds without a gap) stops it. Each has a switch in the app. Talking over it can also be set off by what the echo canceller lets through of the robot's own voice, or by a TV: switch it off or raise the seconds if it stops by itself. Short fixed lines (hello, goodbye, reminders) cannot be cut.\n
+
+## Cutting in
+
+While a live reply plays, saying the wake phrase or simply talking (for `interrupt` seconds without a gap) stops it. Each has a switch in the app. Talking over it can also be set off by what the echo canceller lets through of the robot's own voice, or by a TV: switch it off or raise the seconds if it stops by itself. Short fixed lines (hello, goodbye, reminders) cannot be cut.

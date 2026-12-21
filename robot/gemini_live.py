@@ -13,6 +13,7 @@ import base64
 import json
 import os
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,8 +21,9 @@ import numpy as np
 
 URL = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
 CHUNK_S = 0.1
+GENERATED_S = 3.0      # after "generationComplete" the turn's end can lag by the length of a long answer: wait this long, then finish
 SILENT_S = 12          # no message at all for this long while an answer is due: give up on this session
-NO_WAIT = {"go_to_sleep", "set_timer", "cancel_timer", "list_timers", "alert_family", "send_to_family", "save_profile"}     # no "please wait" before these
+NO_WAIT = {"go_to_sleep", "set_timer", "cancel_timer", "list_timers", "alert_family", "send_to_family", "save_profile", "play_emotion", "dance", "remember_item"}     # no "please wait" before these
 
 
 @dataclass
@@ -51,8 +53,18 @@ def to_pcm16(audio: np.ndarray) -> bytes:
     return (np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes()
 
 
+def clock(now=None) -> str:
+    """The time where the robot is, told to the model with every request."""
+    now = now or time.localtime()
+    h = now.tm_hour
+    part = "khuya" if h < 4 or h >= 22 else "sáng" if h < 11 else "trưa" if h < 13 else "chiều" if h < 18 else "tối"
+    day = ("thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật")[now.tm_wday]
+    return (f"Giờ Việt Nam lúc này: {h} giờ {now.tm_min:02d}, buổi {part}, {day} ngày {now.tm_mday} tháng {now.tm_mon} năm {now.tm_year}. "
+            "Chỉ dùng giờ này, không tự đoán; không ai hỏi thì đừng nhắc.")
+
+
 class GeminiLive:
-    def __init__(self, key, model, system, voice="Kore", log=print, connect=None, timeout=45,
+    def __init__(self, key, model, system, voice="Kore", log=print, connect=None, timeout=150,
                  tools=None, on_tool=None, context=None):
         self.tools, self.on_tool, self.context = tools or [], on_tool, context     # context(): memory text, per session
         self.key, self.model, self.system, self.voice, self.log, self.timeout = key, model, system, voice, log, timeout
@@ -61,9 +73,12 @@ class GeminiLive:
         self._ws = None
         self.override = None                    # override(): the owner's own instructions, or "" for the built-in ones
         self.on_audio = None                    # on_audio(pcm, rate): gets each piece of speech as it arrives
+        self.on_usage = None                    # on_usage(dict): the tokens Google counted
         self.on_command = None                  # on_command(): about to run an action and nothing has been said yet
         self.action_delay_s = 0.0               # chosen in the app: a pause before carrying out a command
         self.cancelled = threading.Event()      # someone cut in: stop collecting this reply
+        self.hint = ""                          # what the robot's own Vietnamese recognizer made of the request; used once
+        self.note = ""                          # what the robot had just asked, when the answer is likely to be very short
         self._lock = threading.Lock()          # one request at a time
         self._queue = self._pump = None        # the request being sent while the person is still speaking
 
@@ -91,11 +106,13 @@ class GeminiLive:
         d = {"setup": {
             "model": f"models/{self.model}",
             "generationConfig": {"responseModalities": ["AUDIO"],
+                                 "temperature": 0.4,          # steadier voice and wording
                                  "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self.voice}}}},
             "systemInstruction": {"parts": [{"text": ((self.override() if self.override else "") or self.system)
                                              + ("\n\n" + extra if extra else "")}]},
             "realtimeInputConfig": {"automaticActivityDetection": {"disabled": True}},
-            "inputAudioTranscription": {}, "outputAudioTranscription": {}}}
+            # without this, short requests in a regional accent were taken for Spanish, Hindi, ...
+            "inputAudioTranscription": {"languageCodes": ["vi-VN"]}, "outputAudioTranscription": {}}}
         if "2.5" in self.model:              # no silent "thinking" before speaking: about half a second sooner
             d["setup"]["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
         if self.tools:
@@ -117,14 +134,24 @@ class GeminiLive:
 
     async def _collect(self):
         reply, heard, said, rate = bytearray(), [], [], 24000
-        called = repeat = waited = False        # repeat: it already said it, then acted; what follows says it again
+        called = repeat = waited = generated = False   # repeat: it already said it, then acted; what follows says it again
         while True:
             if self.cancelled.is_set():       # the rest is not wanted; the next request opens a fresh session
                 await self._close()
                 return Reply(bytes(reply), rate, "".join(heard).strip(), "".join(said).strip())
-            m = _decode(await asyncio.wait_for(self._ws.recv(), SILENT_S))
+            try:
+                m = _decode(await asyncio.wait_for(self._ws.recv(), GENERATED_S if generated else SILENT_S))
+            except asyncio.TimeoutError:
+                if not generated:
+                    raise
+                # a long answer (a whole story) is all here, but "turnComplete" has not come: finish, and drop this session
+                # so the late end of the turn cannot be read as the end of the next one
+                await self._close()
+                return Reply(bytes(reply), rate, "".join(heard).strip(), "".join(said).strip())
             if "error" in m:
                 raise RuntimeError(f"Gemini error: {m['error']}")
+            if m.get("usageMetadata") and self.on_usage:
+                self.on_usage(m["usageMetadata"])
             if "toolCall" in m:
                 answers = []
                 names = [c.get("name") for c in m["toolCall"].get("functionCalls", [])]
@@ -139,7 +166,8 @@ class GeminiLive:
                     answers.append({"id": c.get("id"), "name": c.get("name"), "response": {"result": result}})
                 await self._ws.send(json.dumps({"toolResponse": {"functionResponses": answers}}))
                 failed = any(str(a["response"]["result"]).startswith(("Không", "CHƯA")) for a in answers)
-                repeat = bool(reply) and not failed          # a failure is news: let it be said
+                # ... but after these there is something new to say: the question whether they are safe must be heard
+                repeat = bool(reply) and not failed and not {"alert_family", "send_to_family", "play_emotion"} & set(names)          # a failure is news: let it be said
                 called = True
                 continue
             sc = m.get("serverContent")
@@ -154,6 +182,8 @@ class GeminiLive:
                         rate = int(d["mimeType"].split("rate=")[1].split(";")[0])
                     if self.on_audio:
                         self.on_audio(piece, rate)
+            if sc.get("generationComplete") and reply and not called:
+                generated = True
             heard.append((sc.get("inputTranscription") or {}).get("text", ""))
             said.append("" if repeat else (sc.get("outputTranscription") or {}).get("text", ""))
             if sc.get("turnComplete"):
@@ -170,6 +200,7 @@ class GeminiLive:
         for i in range(0, len(pcm), step):
             await send({"realtimeInput": {"audio": {"data": base64.b64encode(pcm[i:i + step]).decode(),
                                                     "mimeType": "audio/pcm;rate=16000"}}})
+        await self._send_hint()
         await send({"realtimeInput": {"activityEnd": {}}})
         return await self._collect()
 
@@ -180,6 +211,7 @@ class GeminiLive:
         while (pcm := await queue.get()) is not None:
             await self._ws.send(json.dumps({"realtimeInput": {"audio": {"data": base64.b64encode(pcm).decode(),
                                                                         "mimeType": "audio/pcm;rate=16000"}}}))
+        await self._send_hint()
         await self._ws.send(json.dumps({"realtimeInput": {"activityEnd": {}}}))
 
     async def _begin(self):
@@ -194,6 +226,17 @@ class GeminiLive:
             self._loop.call_soon_threadsafe(self._queue.put_nowait, to_pcm16(audio))
         except Exception as e:
             self.log(f"[live] could not send while listening: {type(e).__name__}")
+
+    async def _send_hint(self):
+        """The model sometimes takes a short or regional request for another language; the robot's recognizer knows only Vietnamese."""
+        if self.hint:
+            await self._ws.send(json.dumps({"realtimeInput": {"text": f"[Máy nhận dạng tiếng Việt trên robot nghe được: \"{self.hint[:300]}\". "
+                "Có thể sai vài chữ: đối chiếu với âm thanh. Đừng nhắc tới dòng này.]"}}))
+
+        # left to itself the model tells the time of its own server: at 17:03 it said "mười giờ sáng"
+        await self._ws.send(json.dumps({"realtimeInput": {"text": f"[{clock()}]"}}))
+        if self.note:
+            await self._ws.send(json.dumps({"realtimeInput": {"text": f"[{self.note}]"}}))
 
     async def _finish(self, queue, pump):
         queue.put_nowait(None)
@@ -211,6 +254,8 @@ class GeminiLive:
 
     async def _ask_text(self, text: str):
         await self._open()
+        if self.note:                          # as the voice path sends it, so text checks see the same instructions
+            text = f"{text}\n[{self.note}]"
         await self._ws.send(json.dumps({"clientContent": {"turns": [{"role": "user", "parts": [{"text": text}]}],
                                                           "turnComplete": True}}))
         return await self._collect()
