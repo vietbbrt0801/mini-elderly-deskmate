@@ -33,6 +33,7 @@ DROP_AFTER_S = 1.3          # only talk longer than this is dropped when a loude
 JUMP_DB = 9.0               # a voice this much louder than the talk before it is the person starting: the talk before is dropped
 FAR_DB = 12.0               # in a conversation, speech this much softer than the person who said the wake phrase is not for the robot
 FAR_MAX_S = 10.0            # such speech is looked at (for a cry for help) in pieces of at most this length
+UNFINISHED_S = 2.2          # the words so far cannot be the end ("nhắc bác ...", "... thì"): wait this long for the rest
 FOLLOW_UP_S = 8.0           # after an answer, listen this long for a follow-up without the wake word
 INTERRUPT_S = 0.8           # speech this long, without a gap, stops the robot while it is talking
 INTERRUPT_GAP_S = 0.35      # a pause shorter than this inside the speech does not restart the count for cutting in
@@ -70,6 +71,7 @@ class ListenLoop:
         self.early = None              # audio -> text, without side effects: lets a request be recognized during the final pause
         self.keep_audio = lambda audio: None       # given the whole request when `early` made its text
         self._early, self._worker = None, None
+        self.unfinished = lambda text: False       # the recognized words stop in the middle of a sentence
         self._power = deque(maxlen=4)  # of the last frames: loudness is judged over about 0.13 s
         self._recent = deque(maxlen=8) # loudness of the last 0.25 s of speech, not yet part of _top
         self._top = None               # dB, the loudest so far in this stretch of speech
@@ -279,9 +281,23 @@ class ListenLoop:
             return
         length = len(self._buf) * FRAME_S
         limit = MAX_WAKE_S if self.state == "IDLE" else FAR_MAX_S if self._is_far() and not self._sent else MAX_REQUEST_S
-        end_after = self.end_silence_s if self.state == "ACTIVE" else WAKE_SILENCE_S
+        end_after = self._wait_s() if self.state == "ACTIVE" else WAKE_SILENCE_S
         if self._silence >= end_after or length >= limit:
             self._finish_segment(too_long=length >= limit and self.state == "IDLE")
+
+    def _wait_s(self) -> float:
+        """The quiet that ends this request: longer when what was said so far breaks off. The words are recognized during the
+        pause anyway (`early`). The robot needs about 0.2 s for each second of speech: not ready yet, they are waited for, which costs
+        nothing, since the request cannot be answered without them. If recognizing failed, the usual wait counts."""
+        if self.end_silence_s < UNFINISHED_S and self._silence >= self.end_silence_s and self._early is not None:
+            if not self._early.done():
+                return UNFINISHED_S
+            try:
+                if self.unfinished(self._early.result()):
+                    return UNFINISHED_S
+            except Exception:
+                pass
+        return self.end_silence_s
 
     def _finish_segment(self, too_long: bool):
         audio = np.concatenate(self._buf) if self._buf else np.zeros(0, np.float32)

@@ -31,6 +31,7 @@ class HeadHold:
 
     def __init__(self, path=None, follow: float = 1.0):
         self.path, self.follow = path, follow
+        self.listening = lambda: False          # a conversation is on: the head keeps still (config.STILL_IN_TALK)
         try:
             self.held = bool(json.loads(path.read_text())["held"]) if path else False
         except (OSError, ValueError, KeyError, TypeError):
@@ -38,7 +39,7 @@ class HeadHold:
 
     def weight(self) -> float:
         """How strongly the head follows a face now. 0: the camera may look for a face, the head stays."""
-        return 0.0 if self.held else self.follow
+        return 0.0 if self.held or self.listening() else self.follow
 
     def set(self, held: bool):
         self.held = bool(held)

@@ -303,25 +303,26 @@ class RobotMic:
     """16 kHz mono audio from the robot over ssh, as FRAME-sized float arrays. Reconnects if the link or the robot's
     audio device drops (it has done that on this robot)."""
 
-    def __init__(self, host, log=print, popen=subprocess.Popen):
+    def __init__(self, host, log=print, popen=subprocess.Popen, channel=config.MIC_CHANNEL):
         self.host, self.log, self.popen = host, log, popen
+        self.channel = channel                 # the two can carry different things (config.MIC_CHIP): never mix them
         self.stopped = False
         self.proc = None
 
     def frames(self):
         while not self.stopped:
-            cmd = "arecord -D plug:reachymini_audio_src -f S16_LE -r 16000 -c 1 -t raw 2>/dev/null"
+            cmd = "arecord -D plug:reachymini_audio_src -f S16_LE -r 16000 -c 2 -t raw 2>/dev/null"
             self.proc = self.popen(on_robot(self.host, cmd), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                    stdin=subprocess.DEVNULL)
             buf = b""
             while not self.stopped:
-                chunk = self.proc.stdout.read1(2048)
+                chunk = self.proc.stdout.read1(4096)
                 if not chunk:
                     break
                 buf += chunk
-                while len(buf) >= FRAME * 2:
-                    yield np.frombuffer(buf[:FRAME * 2], dtype="<i2").astype(np.float32) / 32768.0
-                    buf = buf[FRAME * 2:]
+                while len(buf) >= FRAME * 4:
+                    yield np.frombuffer(buf[:FRAME * 4], dtype="<i2")[self.channel::2].astype(np.float32) / 32768.0
+                    buf = buf[FRAME * 4:]
             if not self.stopped:
                 self.log("[mic] the robot's microphone stream ended; reconnecting in 3 s")
                 time.sleep(3)
@@ -690,6 +691,8 @@ class VoiceLoop:
         self.goodbye_line = self.sorry_line = self.crisis_line = self.help_line = self.medicine_line = None     # (pcm, rate): else the recordings in CANNED
         self.loop.peek = self._peek
         self.loop.early = self.recognize
+        self.loop.unfinished = phrases.unfinished
+        self.hold_still = lambda on: None             # given by main(): the head does not follow faces during a conversation
         self._stretch = {}                            # numbers about the last stretch heard: see _trusted
         self.loop.on_heard = lambda h: self._stretch.update(h) or self.log(
             f"[hearing] {h['seconds']:.1f} s, {h['voice']:.1f} s of voice at {h['level']:.0f} dB"
@@ -985,6 +988,7 @@ class VoiceLoop:
         elif self.actions:
             threading.Thread(target=self._wake_body, daemon=True).start()
             threading.Thread(target=self.actions.pause_music, daemon=True).start()
+        self._head_still(True)
         self.log(f"{time.strftime('%H:%M:%S')} wake phrase heard: listening")
 
     def _request(self, text):
@@ -1002,7 +1006,17 @@ class VoiceLoop:
         self.threads.append(t)
         t.start()
 
+    def _head_still(self, on: bool):
+        """Asked of the robot on a thread of its own: the microphone must not wait for it."""
+        def work():
+            try:
+                self.hold_still(on)
+            except Exception as e:
+                self.log(f"[voice loop] face following: {type(e).__name__}")
+        threading.Thread(target=work, daemon=True).start()
+
     def _idle(self):
+        self._head_still(False)
         self.log(f"{time.strftime('%H:%M:%S')} conversation over; waiting for the wake phrase")
         if getattr(self.actions, "sleep_asked", False):      # asked to sleep, no answer about the audio: sleep, keep it
             self.actions.sleep_asked = False
@@ -1066,8 +1080,8 @@ class VoiceLoop:
     def set_interrupt(self, wake: bool, voice: bool):
         self.loop.interrupt_wake, self.loop.interrupt_voice = wake, voice
 
-    def _hand_back(self):
-        """The robot has finished (or was made to): listen again."""
+    def _hand_back(self, listen=True):
+        """The robot has finished (or was made to): listen again. listen: False when the conversation ends here."""
         cut, self._cut_by = self._cut_by, None
         if cut == "wake" and self.ask_line:           # the wake phrase cut in and nothing else was said: ask what is wanted
             try:
@@ -1076,7 +1090,11 @@ class VoiceLoop:
                 self.log(f"[voice loop] could not ask what is wanted: {type(e).__name__}")
             time.sleep(self.tail_s)
         if not cut:
-            time.sleep(self.tail_s)                   # let our own voice die away
+            if listen and self.loop.state == "ACTIVE":
+                self.cues.listening()                 # the antenna goes up while our own voice dies away ...
+            time.sleep(self.tail_s)
+            if listen and self.loop.state == "ACTIVE":
+                self.cues.listening(wait=True)        # ... and is still before the microphone opens
         self.reset_detector()
         if cut:
             self.loop.take_over()
@@ -1451,8 +1469,9 @@ class VoiceLoop:
         except Exception as e:                        # a failure must never leave the robot deaf
             self.log(f"[voice loop] could not answer: {type(e).__name__}: {e}")
         finally:
-            self._hand_back()
-            if is_goodbye(text) and not phrases.crisis_level(text):
+            ends = is_goodbye(text) and not phrases.crisis_level(text)
+            self._hand_back(listen=not ends)
+            if ends:
                 self.loop.end_conversation()
             elif self.loop.state == "ACTIVE":
                 self.cues.listening()                 # listening again for a follow-up
@@ -1594,7 +1613,7 @@ def main():
     mic = MacMic(log=log_line) if a.sim else RobotMic(a.host, log=log_line)
     speaker = MacSpeaker(tts, log=log_line) if a.sim else RobotSpeaker(tts, a.host, log=log_line)
     loop = VoiceLoop(mic, Recognizer(asr), detector, speaker, brain,
-                     Cues(*http_antennas(api), log=log_line),
+                     Cues(*http_antennas(api), log=log_line, sway=config.LISTEN_SWAY),
                      FaceTracking(*http_switch(api, config.TRACKING_WEIGHT), consent=lambda: bool(config.CAMERA_CONSENT), log=log_line),
                      matcher, log=log_line, debug=a.debug_heard, reset_detector=detector.reset, live=live, wake=wake, actions=actions, memory=memory)
     loop.style = TalkStyle(ROOT / "robot" / "data" / "style.json")
@@ -1619,6 +1638,8 @@ def main():
         if not a.sim:
             from tracking import HeadHold
             actions.head = HeadHold(ROOT / "robot" / "data" / "head.json", actions.head.follow)
+        if config.STILL_IN_TALK:
+            actions.head.listening = lambda: loop.loop.state == "ACTIVE"
         actions.locked = True                    # reading "cháu tắt rồi ạ" aloud must not turn anything off
     if config.HELLO:
         loop.hello = kept_line(live, line_for(config.HELLO))
@@ -1672,6 +1693,8 @@ def main():
         from triggers import Button, FaceWatch, Stillness, Triggers
         face = (FaceWatch(api, actions.head.weight if actions else config.TRACKING_WEIGHT if config.FACE_FOLLOW else 0.0)
                 if config.FACE_GREET or config.FACE_FOLLOW else None)
+        if face:
+            loop.hold_still = face.talk
         button = Button(a.host, token) if token else None
         if button:
             button.on_wake_phrase = loop.set_wake

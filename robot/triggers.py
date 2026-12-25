@@ -173,6 +173,13 @@ class FaceWatch:
         """Tracking was switched off by going to sleep: switch it on again at the next look."""
         self._on_at = None
 
+    def talk(self, on: bool):
+        """A conversation starts (hold the head still at once) or is over (follow again from the next look)."""
+        if on:
+            self.on()
+        else:
+            self.rest()
+
     def off(self):
         self.call(self.api + "/media/tracking/disable", method="POST")
         self._on_at = None

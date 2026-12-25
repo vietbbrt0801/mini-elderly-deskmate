@@ -458,7 +458,7 @@ class DevPrompt:
 
 
 # Waits the owner can change in the app (advanced menu): name -> (default, smallest, largest)
-DELAYS = {"end_silence": (1.5, 0.4, 3.0),       # s of quiet before the person counts as finished
+DELAYS = {"end_silence": (1.5, 1.0, 3.0),       # s of quiet before the person counts as finished (0.4 cut people off in the middle)
           "follow_up": (8.0, 3.0, 60.0),        # s it keeps listening after an answer
           "interrupt": (0.8, 0.3, 3.0),         # s of speech that stops the robot while it is talking
           "action": (0.0, 0.0, 10.0),           # s between "please wait" and doing what was asked

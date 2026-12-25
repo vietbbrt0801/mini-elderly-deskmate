@@ -476,7 +476,7 @@ async function hostSave(){const host=cleanHost($('robotHost').value),m=$('hostMs
 /* the AI's instructions, kept on the robot */
 let promptArmed=0;
 /* the robot's waits: key, label, unit, normal value, smallest, largest */
-const delays=[['end_silence','Chờ bác nói xong','giây',1.5,0.4,3],['follow_up','Nghe thêm sau khi trả lời','giây',8,3,60],
+const delays=[['end_silence','Chờ bác nói xong','giây',1.5,1,3],['follow_up','Nghe thêm sau khi trả lời','giây',8,3,60],
  ['interrupt','Nói bao lâu thì robot ngừng lời','giây',0.8,0.3,3],
  ['action','Chờ trước khi làm theo lệnh','giây',0,0,10],['sleep','Chờ sau lời chúc rồi mới ngủ','giây',0,0,30],
  ['antenna_settle','Ngủ bao lâu thì nhận ăng-ten','giây',4,1,30],['face_away','Vắng mặt bao lâu thì chào lại','phút',5,1,120],

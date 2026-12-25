@@ -53,6 +53,16 @@ _NOT_RE = re.compile(r"\b(?:không|chưa|hết|hổng|hông|chẳng|đỡ|khỏi
 _ASIDE_RE = re.compile(r"\b(?:phim|bóng đá|đá bóng|trận|giá|vàng|tivi|ti vi|đài nói|báo nói|trên báo|cây|cái ghế|cái xe|chậu)\b")
 
 
+# A sentence that stops here goes on after a breath. Words that also end sentences ("với", "rồi", "mà", "nhé") are left out.
+_UNFINISHED_RE = re.compile(rf"(?:^|\s)(?:thì|là|và|nhưng|nếu|vì|bởi vì|tại vì|hoặc|hoặc là|để|của|cho|muốn|muốn nghe|định|khoảng|lúc|bài|tên là"
+                            rf"|nhắc {_ME}|nhắn {_ME}|nhắn (?:cho )?con|(?:mở|bật|nhắc|nhắn|gọi) cho {_ME})$")
+
+
+def unfinished(text: str) -> bool:
+    """The words break off in the middle: "nhắc bác", "hôm qua đi chợ thì"."""
+    return bool(_UNFINISHED_RE.search(spoken(text)))
+
+
 _TOOK_RE = re.compile(r"\buống (?:thuốc )?(?:rồi|xong)\b|\b(?:đã|vừa|mới) uống (?:thuốc|xong|hết)\b|\buống thuốc đây rồi\b")
 
 

@@ -40,6 +40,11 @@ VOICE_GAIN_MAX = 7.0                # and turned up at most to this much
 # PP_MIN_NS 0.4 with PP_MIN_NN 0.6 took 5 dB off the room noise, but the voice came out distorted (tried 21 December 2026): keep 0.8.
 MIC_CHIP = {"PP_AGCMAXGAIN": [16.0], "PP_MIN_NS": [0.8], "PP_MIN_NN": [0.8], "PP_GAMMA_E": [0.5], "PP_GAMMA_ETAIL": [0.5],
             "PP_NLATTENONOFF": [1], "PP_MGSCALE": [1.0, 1.0, 1.0]}
+MIC_CHANNEL = 0                    # which of the two channels is listened to: 0 the usual sound, 1 what AUDIO_MGR_OP_R in MIC_CHIP puts there
+# Pollen's issue 1334: speech became unintelligible while the motors moved. On this robot slow movements made no measurable extra
+# noise (25 December 2026); whether they make the words less clear is not measured yet: hearing_bench.py replay decides.
+STILL_IN_TALK = True               # the head does not follow faces during a conversation
+LISTEN_SWAY = False                # True: one antenna swings all the time while listening; False: it is raised and held still
 # Words people often say to the robot: its own recognizer leans towards them when the sound is unclear.
 # Measured on commands in noise: 29 of 56 exactly right instead of 22, and nothing heard that was not said in 43 ordinary recordings.
 HOTWORDS = ["nhạc trẻ", "nhạc đỏ", "nhạc vàng", "bolero", "dân ca", "ví giặm", "cải lương", "tắt nhạc", "mở nhạc", "dừng nhạc", "đổi bài",

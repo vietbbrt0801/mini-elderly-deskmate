@@ -56,7 +56,8 @@ With `{"text": "..."}` the line is read exactly, by the Piper voice (for reminde
 1. The wake phrase, said on its own: **xin chào** (`WAKE_WORD` in `config.py`). It is an everyday greeting, so it can wake
    the robot when people greet each other (`WAKE_ALLOW_COMMON`).
 2. It says hello (`HELLO`) and starts a new conversation. If it cuts into music, it only pauses the music and listens,
-   carrying on the earlier chat. One antenna swings while the robot listens; 0.8 s of quiet ends the request.
+   carrying on the earlier chat. One antenna is raised and held still while the robot listens, and the head
+   does not follow faces; 1.5 s of quiet ends the request (at least 1.0 s in the app, 2.2 s after words that break off, like "nhắc bác ...").
 3. The request's audio goes to Gemini Live, which answers in speech. The microphone is ignored while the robot talks.
 4. Follow-ups need no wake phrase. 8 s of quiet, or "tạm biệt", ends the conversation.
 
@@ -145,7 +146,7 @@ openWakeWord is installed from a local clone (`pip install --no-deps -e ~/openWa
   dropped by itself before, so check the slider if the robot seems quiet.
 - Face tracking is the robot's built-in one; the head follows while the loop runs (`FACE_FOLLOW`).
 - Replies: the voice is sent to Gemini while it is being spoken; first sound came 1.3-1.7 s after the request ended,
-  on top of the 0.8 s of quiet that ends a request (measured with a synthetic voice).
+  on top of the quiet that ends a request (measured with a synthetic voice).
 
 ## Files
 
@@ -177,6 +178,15 @@ env_reachy/bin/python -I -m unittest discover -s testdata/python/robot
 
 90 tests passed on 5 December. Some use the real models with a synthetic voice, and the one that wakes on a synthetic
 "bá khí" is unreliable: it fails on some runs. The Mac audio, trained detector and training script have no unit tests.
+
+The tests for hearing are in Git: `env_speech/bin/python -m unittest discover -s robot/tests`. To make `env_speech`:
+`uv venv --python 3.12 env_speech && uv pip install --python env_speech/bin/python numpy sherpa-onnx==1.12.40 websockets certifi`.
+
+## Measuring how well it hears
+
+`hearing_bench.py` (its first lines explain every command) records people who agreed, plays sentences beside the robot under
+different movements, noises and sound-processor settings, and counts wrong words and sentences cut in two. Recordings stay in
+`testdata/hearing/` on this computer. Results so far: `docs/nghe-2026-12-25.md`.
 
 ## Not done
 

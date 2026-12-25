@@ -1,9 +1,9 @@
-"""What the robot shows while it listens: one antenna moves back and forth.
+"""What the robot shows while it listens: one antenna is raised and held still.
 
-From the trigger phrase until the person's speech has ended, ONE antenna swings back and forth while
-the other stays at rest. When the speech ends (the quiet that finishes a request), or the conversation
-ends quietly, the swinging stops and the antenna returns to rest. Cosmetic only: a failed move never
-stops listening.
+The antennas sit right beside the outer microphones, and moving motors are loud: Pollen's issue 1334 shows speech becoming
+unintelligible while they move. So ONE antenna goes up BEFORE the microphone opens and then nothing is sent to it. When the
+speech ends (the quiet that finishes a request), or the conversation ends quietly, it returns to rest. Cosmetic only: a failed
+move never stops listening. sway=True is the old way, back and forth all the time; only hearing_bench.py uses it, to compare.
 
 The antennas are commanded with /move/set_target, with no head and no body yaw: the head is left alone.
 Do NOT use /move/goto for this. With no head pose it takes the head's *measured* pose as the target, so
@@ -29,6 +29,7 @@ REST = (-0.1745, 0.1745)
 SIDE = 0                       # 0 = the first antenna swings, 1 = the second
 SWING = (0.0, -0.7)            # the swinging antenna goes between these two angles (first antenna's values)
 STEP_S = 0.7                   # time for each swing (0.45 looked shaky on the real robot)
+RAISE_S = 0.4                  # time to raise the antenna when listening starts
 MAX_DEG = 90.0                 # swing angles are limited to +-90 degrees (the robot's sleep pose goes further)
 MIN_STEP_S = 0.2               # never faster than this per swing (the fastest tried on the real robot)
 TICK_S = 0.05                  # how often a new antenna position is sent while moving
@@ -61,12 +62,12 @@ def _ease(x: float) -> float:
 
 class Cues:
     def __init__(self, set_antennas: Optional[Callable] = None, read_antennas: Optional[Callable] = None,
-                 log=print, step_s: float = STEP_S, tick_s: float = TICK_S, side: int = SIDE):
+                 log=print, step_s: float = STEP_S, tick_s: float = TICK_S, side: int = SIDE, sway: bool = False):
         if set_antennas is None:
             set_antennas, read_antennas = http_antennas(DAEMON)
         self._set, self._read, self._log = set_antennas, read_antennas, log
         self._step_s, self._tick_s, self._side = step_s, tick_s, side
-        self._pair = SWING
+        self._pair, self._sway = SWING, sway
         self._stop = threading.Event()
         self._lock = threading.RLock()
         self._thread: Optional[threading.Thread] = None
@@ -119,6 +120,12 @@ class Cues:
                 break
             here, i = target, i + 1
 
+    def _raise(self):
+        """Up once, then still: after this returns nothing moves."""
+        self._warned = False
+        self.shown = "raised"
+        self._ramp(self._here(), pose(SWING[1], self._side), RAISE_S, stoppable=True)
+
     def configure(self, deg1: float, deg2: float, speed_deg_s: float):
         """Set the swing: the swinging antenna goes between deg1 and deg2 (degrees, as the first antenna
         counts them; the second antenna mirrors them) at speed_deg_s degrees per second. Angles are limited
@@ -136,19 +143,26 @@ class Cues:
     def swing(self, deg1: float, deg2: float, speed_deg_s: float, seconds: float):
         """Swing one antenna between two angles at a speed for a number of seconds, then return it to rest."""
         used = self.configure(deg1, deg2, speed_deg_s)
-        self.listening()
-        threading.Event().wait(seconds)
-        self.rest()
+        before, self._sway = self._sway, True
+        try:
+            self.listening()
+            threading.Event().wait(seconds)
+            self.rest()
+        finally:
+            self._sway = before
         return used
 
-    def listening(self):
-        """Start swinging (does nothing if it already is)."""
+    def listening(self, wait: bool = False):
+        """Show that it listens (does nothing if it already does). wait: return only when the antenna has stopped moving,
+        for use just before the microphone opens."""
         with self._lock:
-            if self._thread and self._thread.is_alive():
-                return
-            self._stop.clear()
-            self._thread = threading.Thread(target=self._swing, name="antenna-cue", daemon=True)
-            self._thread.start()
+            if not (self._thread and self._thread.is_alive()) and self.shown != "raised":
+                self._stop.clear()
+                self._thread = threading.Thread(target=self._swing if self._sway else self._raise, name="antenna-cue", daemon=True)
+                self._thread.start()
+            thread = self._thread
+        if wait and not self._sway and thread and thread is not threading.current_thread():
+            thread.join(timeout=2)
 
     def rest(self):
         """Stop swinging and ease the antennas back to rest."""
